@@ -52,6 +52,34 @@ it.effect.each([false, true])("binds boolean flags as SQLite integers (workers=%
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect.each([false, true])("divides a product past 64 bits exactly (workers=%s)", (workers) =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    const big = Number.MAX_SAFE_INTEGER;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const over = (a: number | null, b: number, c: number, up = 1, down = 1) =>
+        sql<{ readonly v: number | null; readonly storage: string }>`SELECT v, typeof(v) AS storage
+          FROM (SELECT avalon_product_over(${a === null ? null : BigInt(a)}, ${BigInt(b)}, ${BigInt(c)}, ${BigInt(up)}, ${BigInt(down)}, ${BigInt(big)}) AS v)`.pipe(
+          SqliteClient.readOnly,
+          Effect.map(([row]) => (row!.storage === "integer" ? row!.v : row!.storage)),
+        );
+      assert.equal(yield* over(big, big, big), big);
+      assert.equal(yield* over(big, -big, big - 1), "null");
+      assert.equal(yield* over(-big, 999_999_999_999, 1_000_000_000_000), -9_007_199_254_731_984);
+      assert.equal(yield* over(-5, 1, 2), -3);
+      assert.equal(yield* over(1, 1, 3, 10_000), 3_333);
+      assert.equal(yield* over(25, 1, 1, 1, 10), 3);
+      assert.equal(yield* over(1, 1, 0), "null");
+      assert.equal(yield* over(null, 1, 1), "null");
+    }).pipe(
+      Effect.provide(
+        SqliteClient.layer({ filename, writerWorker: workers, readerWorker: workers }),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("loads initialBytes into isolated in-memory databases without mutating the source", () =>
   Effect.gen(function* () {
     const template = new NodeSqlite.DatabaseSync(":memory:") as NodeSqlite.DatabaseSync & {

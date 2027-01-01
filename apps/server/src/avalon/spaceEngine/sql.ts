@@ -1,5 +1,6 @@
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
-import { GO_ON } from "@t3tools/shared/nodeSqliteClient";
+import { GO_ON } from "@t3tools/shared/avalonReadStop";
+import { PRODUCT_OVER } from "@t3tools/shared/avalonSqlFunctions";
 
 import { isListed } from "./asleep.ts";
 import { companyDetailValue, type CompanyDetails } from "./companyDetails.ts";
@@ -408,30 +409,9 @@ const divided = (a: string, b: string, shift: number, places: number) =>
     return exactly(text, places);
   });
 
-/** Divide the product one decimal digit at a time when the numerator would overflow SQLite.
- * The carry is always below the divisor, so the next step uses at most 19 safe-integer units. */
-const productOver = (
-  left: string,
-  right: string,
-  divisor: string,
-  shift: number,
-  places: number,
-) => {
-  const zeros = "0".repeat(Math.max(0, shift));
-  const down = 10 ** Math.max(0, -shift);
-  const up = 10 ** Math.max(0, shift);
-  const step = "(rest*10 + CAST(substr(digits,1,1) AS INTEGER)*factor)";
-  return `(SELECT CASE WHEN den > 0 THEN sign * CASE
-    WHEN a * b * ${up} <= ${largest(places)} THEN (a * b * ${up} + den/2) / den
-    ELSE (WITH RECURSIVE parts(digits,factor,d,q,rest) AS (
-      SELECT CAST(a AS TEXT) || '${zeros}', b, den, 0, 0
-      UNION ALL SELECT substr(digits,2),factor,d,q*10 + ${step}/d,${step}%d FROM parts
-      WHERE digits <> '' AND q <= ${largest(places)}
-    ) SELECT q + (rest*2 >= d) FROM parts WHERE digits = '' AND q + (rest*2 >= d) <= ${largest(places)}) END END
-    FROM (SELECT abs(x) AS a, abs(y) AS b, abs(z)*${down} AS den,
-      CASE WHEN ((x<0) <> (y<0)) <> (z<0) THEN -1 ELSE 1 END AS sign
-      FROM (SELECT ${left} AS x, ${right} AS y, ${divisor} AS z LIMIT -1) LIMIT -1))`;
-};
+/** A product over a number, where the product itself may be past 64 bits. */
+const productOver = (left: string, right: string, divisor: string, shift: number, places: number) =>
+  `${PRODUCT_OVER}(${left}, ${right}, ${divisor}, ${10 ** Math.max(0, shift)}, ${10 ** Math.max(0, -shift)}, ${largest(places)})`;
 
 export class Query {
   readonly #values: Array<Bound> = [];

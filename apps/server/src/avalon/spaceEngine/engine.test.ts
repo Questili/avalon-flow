@@ -1489,6 +1489,19 @@ describe("the database and the checker's reader", () => {
     for (const { seed, c } of some)
       expect(`${seed}: ${parity(c, [], { seed }).differ ?? "alike"}`).toBe(`${seed}: alike`);
   });
+  // SQLite refuses the next `WITH` of a question that already reads 1,000 tables.
+  it("answer alike for a share worked out from shares through eight links", () => {
+    const kinds = Array.from({ length: 9 }, (_, i) =>
+      i === 0
+        ? "  k0: { fields: { n: { type: number } }, values: { v: n } }"
+        : `  k${i}: { fields: { up: { type: link, to: k${i - 1} } }, values: { v: "round(up.v * up.v / 3)" } }`,
+    );
+    const { c, problems } = compileSources([
+      { space: "deep", body: `space: deep\nname: Deep\nkinds:\n${kinds.join("\n")}\n` },
+    ]);
+    expect(problems).toEqual([]);
+    expect(parity(c, []).differ).toBeUndefined();
+  });
   const plants: ReadonlyArray<readonly [string, (text: string) => string]> = [
     ["a count that is one too many", (t) => t.replaceAll("COUNT(*)", "(COUNT(*) + 1)")],
     [

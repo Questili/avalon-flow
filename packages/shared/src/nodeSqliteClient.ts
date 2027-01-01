@@ -29,9 +29,8 @@ import * as Client from "effect/sql/SqlClient";
 import type * as SqlConnection from "effect/sql/SqlConnection";
 import * as SqlError from "effect/sql/SqlError";
 import * as Statement from "effect/sql/Statement";
-import { GO_ON, goesOn, goOnSource, letGo } from "./avalonReadStop.ts";
-
-export { GO_ON, goesOn };
+import { letGo } from "./avalonReadStop.ts";
+import { addSqlFunctions, sqlFunctionsSource } from "./avalonSqlFunctions.ts";
 
 import * as HostProcess from "./HostProcess.ts";
 
@@ -271,7 +270,7 @@ try {
   if (workerData.requireWal && mode !== "wal") {
     throw Object.assign(new Error("database uses journal_mode " + mode + ", not wal"), { code: ${JSON.stringify(NOT_WAL)} });
   }
-  next.function("${GO_ON}", { deterministic: true }, ${goOnSource});
+  ${sqlFunctionsSource("next")}
   db = next;
   parentPort.postMessage({ type: "ready" });
 } catch (error) {
@@ -1173,7 +1172,7 @@ const make = Effect.fn("makeWithDatabase")(function* (
     );
     if (options.initialBytes !== undefined && options.filename === ":memory:")
       (db as unknown as { deserialize(b: Uint8Array): void }).deserialize(options.initialBytes);
-    db.function(GO_ON, { deterministic: true }, goesOn);
+    addSqlFunctions(db);
     onOpen?.(db);
     const statementReaderCache = new WeakMap<NodeSqlite.StatementSync, boolean>();
     const hasRows = (statement: NodeSqlite.StatementSync): boolean => {
