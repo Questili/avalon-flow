@@ -219,7 +219,7 @@ export function avalonPlainTables(markdown: string): string {
 
 /**
  * A Markdown line's mark, which plain text goes without. A "-", "+" or ">" before an amount stays:
- * "- ₹4,000" may be a minus, and nobody may read it as ₹4,000.
+ * "- 4,000" may be a minus, and nobody may read it as 4,000.
  */
 export const AVALON_LINE_MARK =
   /^\s{0,3}(?:(?:#{1,6}|\*|\d+\.)\s+|[->+]\s+(?!\s|(?:\p{L}{1,3}\.?\s?|\p{Sc}\s?)?\d))/gmu;
