@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_HOST_COPY,
   avalonBackUpLine,
-  avalonDailyLimitElsewhere,
   avalonFreeSpaceLine,
   avalonHostFailed,
   avalonHostTroubleCardView,
@@ -55,7 +54,6 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   const view = avalonHostTroubleCardView(widget, avalonHostWhen(now));
   const navigation = useNavigation();
   const canAct = useAtomValue(avalonClient.hostFreeSpace.permissionAtom(environmentId));
-  const canSetLimit = useAtomValue(avalonClient.budgetSet.permissionAtom(environmentId));
   const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const canSignIn = canAct && canManageProviders;
   const freeSpace = useAtomCommand(avalonClient.hostFreeSpace, { reportFailure: false });
@@ -127,10 +125,6 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
       : [{ action: "copy_details" as const, label: AVALON_HOST_COPY.copyDetails }]),
   ];
 
-  // The phone has no Daily limit setting.
-  const elsewhere =
-    (canSignIn ? null : view.signInElsewhere) ?? avalonDailyLimitElsewhere(view, canSetLimit);
-
   const body = (
     <View
       accessibilityLabel={view.accessibilityLabel}
@@ -153,9 +147,9 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
           {view.line}
         </Text>
       )}
-      {elsewhere === null ? null : (
+      {canSignIn || view.signInElsewhere === null ? null : (
         <Text textRole="footnote" className="text-foreground">
-          {elsewhere}
+          {view.signInElsewhere}
         </Text>
       )}
       {/* Once the trouble closes, the card's own line says how it ended. */}

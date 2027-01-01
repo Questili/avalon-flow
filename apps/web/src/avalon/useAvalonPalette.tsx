@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_BUSY,
   AVALON_HOST_OFFLINE,
+  AVALON_READ_COPY,
   AVALON_RETRY,
   avalonFailure,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -19,6 +20,7 @@ import { AvalonDocSectionId } from "@t3tools/contracts/avalonChat";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
 import { useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
@@ -345,6 +347,19 @@ export function useAvalonPalette(input: {
           };
         });
 
+  const searches = [avalonSearch, avalonEnginePalette];
+  const link = avalonHostLink(avalonHost);
+  const probe = avalonHost._tag === "host" ? avalonHost.probe._tag : null;
+  // No company to ask yet: still connecting, or an Avalon that hasn't said who is here.
+  const arriving =
+    avalonNewLead === null &&
+    inAvalon &&
+    (link === "connecting" || (link === "connected" && probe === "pending"));
+  const looking =
+    avalonWords !== "" && (arriving || searches.some(({ stands }) => stands._tag === "looking"));
+  // Tries to connect can come most of a minute apart, and nobody should read "Searching…" that long.
+  const slow = useAvalonSlowRefresh(looking);
+
   // The palette calls an empty list a search that matched nothing, so one that is still looking or
   // couldn't look says so as a row of its own.
   const standingItem = (): CommandPaletteActionItem | null => {
@@ -358,23 +373,20 @@ export function useAvalonPalette(input: {
       run: async () => {},
       ...more,
     });
-    const looking = () =>
-      row(m(AVALON_SEARCH.looking), { icon: <Spinner size="sm" tone="muted" /> });
     if (avalonWords === "") return null;
-    // No company to ask yet: still connecting, offline, or an Avalon that hasn't said who is here.
+    if (looking && !(slow && arriving))
+      return row(m(slow ? AVALON_READ_COPY.slow : AVALON_SEARCH.looking), {
+        icon: <Spinner size="sm" tone="muted" />,
+      });
     if (avalonNewLead === null) {
-      const link = avalonHostLink(avalonHost);
-      const probe = avalonHost._tag === "host" ? avalonHost.probe._tag : null;
-      if (!inAvalon || (avalonHost._tag === "none" && avalonHost.unreachable !== true)) return null;
-      if (link === "offline")
-        return row(m(AVALON_SEARCH.failed), { description: m(AVALON_HOST_OFFLINE) });
-      if (link === "connecting" || probe === "pending") return looking();
-      return probe === "error"
-        ? row(m(AVALON_SEARCH.failed), { description: m(AVALON_BUSY) })
+      if (!inAvalon) return null;
+      if (arriving || probe === "error")
+        return row(m(AVALON_SEARCH.failed), { description: m(AVALON_BUSY) });
+      const unreachable = avalonHost._tag === "none" && avalonHost.unreachable === true;
+      return link === "offline" && (probe !== null || unreachable)
+        ? row(m(AVALON_SEARCH.failed), { description: m(AVALON_HOST_OFFLINE) })
         : null;
     }
-    const searches = [avalonSearch, avalonEnginePalette];
-    if (searches.some(({ stands }) => stands._tag === "looking")) return looking();
     const failed = searches.flatMap(({ stands, retry }) =>
       stands._tag === "failed"
         ? [{ why: avalonFailure(stands.cause, "", undefined, m), retry }]

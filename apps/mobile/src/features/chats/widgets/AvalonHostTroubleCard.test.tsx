@@ -9,7 +9,6 @@ type Props = { readonly children?: ReactNode } & Record<string, unknown>;
 
 const phone = vi.hoisted(() => ({
   canAct: true,
-  canSetLimit: true,
   managesProviders: true,
   navigate: vi.fn(),
   copied: [] as Array<string>,
@@ -19,9 +18,7 @@ const phone = vi.hoisted(() => ({
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
 }));
-vi.mock("@effect/atom-react", () => ({
-  useAtomValue: (atom: unknown) => (atom === "limit" ? phone.canSetLimit : phone.canAct),
-}));
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => phone.canAct }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: phone.navigate }),
 }));
@@ -34,7 +31,6 @@ vi.mock("../../../lib/copyTextWithHaptic", () => ({
 vi.mock("../state/avalonClient", () => ({
   avalonClient: {
     hostFreeSpace: { permissionAtom: () => ({}) },
-    budgetSet: { permissionAtom: () => "limit" },
     hostBackUpNow: {},
     hostRetry: {},
   },
@@ -146,13 +142,4 @@ it("opens AI accounts for sign-in only when permitted", () => {
   using denied = card({ cause: "signin" });
   expect(denied.container.querySelector("button")).toBeNull();
   phone.canAct = true;
-});
-
-it("says where a used-up Daily limit is changed, and who can to someone who can't", () => {
-  using screen = card({ cause: "daily_limit" });
-  expect(screen.container.textContent).toContain("Settings → Company details → Daily limit");
-  phone.canSetLimit = false;
-  using reader = card({ cause: "daily_limit" });
-  expect(reader.container.textContent).toContain("An owner can change the daily limit.");
-  phone.canSetLimit = true;
 });

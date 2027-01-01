@@ -1,5 +1,6 @@
 import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineCard, AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
+import { AVALON_SLOW_LOAD_MS } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import type * as Atom from "effect/reactivity/Atom";
@@ -348,11 +349,17 @@ describe("Avalon Flow's rows in the command palette", () => {
     setup();
     await using _screen = await renderPalette();
     const { host } = fixture;
-    onTestFinished(() => void (fixture.host = host));
+    onTestFinished(() => {
+      fixture.host = host;
+      searching.files = "answers";
+    });
     const pending = { _tag: "pending" };
     const looking = "Searching…";
     const offline = "Avalon Flow is offline";
-    const busy = { _tag: "error", message: "", transient: true };
+    const busy = {
+      probe: { _tag: "error", message: "", transient: true },
+      said: "Avalon Flow isn't answering right now. Try again in a moment.",
+    };
     for (const [now, said] of [
       [{ _tag: "searching" }, looking],
       [{ ...host, connected: false, probe: pending }, offline],
@@ -360,13 +367,30 @@ describe("Avalon Flow's rows in the command palette", () => {
       [{ ...host, connected: false }, offline],
       [{ ...host, probe: pending }, looking],
       [{ _tag: "none", unreachable: true }, offline],
-      [{ ...host, probe: busy }, "Avalon Flow isn't answering right now. Try again in a moment."],
+      [{ ...host, probe: busy.probe }, busy.said],
     ] as const) {
       fixture.host = now as never;
       await userEvent.type(page.getByRole("combobox"), "zq");
       await expect.element(page.getByRole("listbox").getByText(said)).toBeVisible();
       expect(page.getByText("Couldn't search").query() === null).toBe(said === looking);
       await expect.element(page.getByText(/^No matching commands/)).not.toBeInTheDocument();
+    }
+
+    // Tries to connect, or a server that is stuck, end "Searching…" after ten seconds.
+    const setTimeout = window.setTimeout;
+    using _hurried = vi
+      .spyOn(window, "setTimeout")
+      .mockImplementation(((run: () => void, ms?: number) =>
+        setTimeout(run, ms === AVALON_SLOW_LOAD_MS ? 50 : ms)) as typeof window.setTimeout);
+    searching.files = "hangs";
+    for (const [now, said] of [
+      [{ ...host, connected: false, connecting: true }, busy.said],
+      [host, "This is taking longer than usual."],
+    ] as const) {
+      fixture.host = now as never;
+      await userEvent.type(page.getByRole("combobox"), "zq");
+      await expect.element(page.getByRole("listbox").getByText(said)).toBeVisible();
+      await expect.element(page.getByText(looking)).not.toBeInTheDocument();
     }
   });
 });
