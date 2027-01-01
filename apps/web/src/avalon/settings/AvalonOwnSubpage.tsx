@@ -51,7 +51,12 @@ export function AvalonOwnSubpage(props: {
   if (connection !== undefined)
     return (
       <AvalonSettingsSubpage title={connection.label} backTo={backTo} onBack={onBack}>
-        <AvalonOwnConnectionPage {...target} connection={connection} onRemoved={onBack} />
+        <AvalonOwnConnectionPage
+          key={connection.connectionId}
+          {...target}
+          connection={connection}
+          onRemoved={onBack}
+        />
       </AvalonSettingsSubpage>
     );
   return props.otherwise;
