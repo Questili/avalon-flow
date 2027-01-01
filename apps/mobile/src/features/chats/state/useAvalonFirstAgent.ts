@@ -5,7 +5,6 @@ import {
 } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
-import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useEnvironmentScope } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -19,11 +18,10 @@ const useAvalonFirstAgentHere = makeAvalonFirstAgentHook({
 });
 
 const useAvalonNeedsAiHere = makeAvalonNeedsAiHook(avalonClient);
-const NO_HOST = EnvironmentId.make("none");
 
 /** Whether the company's first agent waits for an AI account, and this person could add that agent. */
 export function useAvalonNeedsAi(target: AvalonScreenTarget | null): boolean {
-  const environmentId = target?.environmentId ?? NO_HOST;
+  const environmentId = target?.environmentId ?? null;
   const { modelOptions, checking } = useAvalonAgentModelOptions(environmentId);
   const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   return useAvalonNeedsAiHere(target, {
