@@ -85,6 +85,7 @@ import { AvalonNoticeMark } from "./components/AvalonNoticeMark";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
 import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
+import { AvalonWaitingWords } from "./components/AvalonWaitingWords";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
 import { AvalonFoldSection, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
@@ -105,6 +106,7 @@ import { useAvalonInboxAt, useAvalonInboxOf } from "./state/useAvalonInbox";
 import { engineLocale } from "./engine/enginePage";
 import { useAvalonWorkZone, type AvalonWorkTarget } from "./state/useAvalonWork";
 import type { AvalonInboxScreenState } from "@t3tools/client-runtime/avalon/avalonScreenState";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
 const NO_TARGET: AvalonWorkTarget = {
@@ -222,6 +224,7 @@ function AvalonWaitingBody({
   const navigation = useNavigation();
   const gt = useGT();
   const m = useMessages();
+  const grows = useAvalonTextGrows();
   const orgId = openTarget?.orgId ?? null;
   const environmentId = openTarget?.environmentId ?? NO_ENVIRONMENT;
   const openState = useAvalonOpenState(openTarget);
@@ -658,7 +661,7 @@ function AvalonWaitingBody({
                     >
                       <Text
                         textRole="caption"
-                        numberOfLines={2}
+                        numberOfLines={avalonLines(2, grows)}
                         className="min-w-0 flex-1 text-foreground-muted"
                       >
                         <Text textRole="caption" className="font-t3-medium text-foreground">
@@ -703,42 +706,14 @@ function AvalonWaitingBody({
                         </ListSection>
                       );
                     }
-                    const when = formatAvalonTime(new Date(row.createdAt));
                     const cardBody = (
                       <>
                         <AvalonNoticeMark kind={avalonWaitingKind(item)} />
                         <View className="min-w-0 flex-1 gap-1">
-                          <View className="flex-row items-baseline gap-2">
-                            <Text
-                              textRole="caption"
-                              numberOfLines={2}
-                              className="min-w-0 flex-1 font-t3-medium text-foreground-muted"
-                            >
-                              {row.about}
-                            </Text>
-                            <Text
-                              textRole="caption"
-                              className="shrink-0 text-foreground-muted tabular-nums"
-                            >
-                              {when}
-                            </Text>
-                          </View>
-                          <Text
-                            textRole="body"
-                            numberOfLines={3}
-                            className="font-t3-medium text-foreground"
-                          >
-                            {row.text ?? AVALON_CHAT_COPY.openChatWith(row.chatTitle)}
-                          </Text>
-                          {row.excerpt === null ? null : (
-                            <Text
-                              textRole="footnote"
-                              numberOfLines={3}
-                              className="text-foreground-secondary"
-                            >
-                              {row.excerpt}
-                            </Text>
-                          )}
+                          <AvalonWaitingWords
+                            row={row}
+                            text={row.text ?? AVALON_CHAT_COPY.openChatWith(row.chatTitle)}
+                          />
                           {row.asking === null ? null : (
                             <Text textRole="caption" className="text-foreground-muted">
                               {row.asking}

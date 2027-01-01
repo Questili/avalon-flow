@@ -49,6 +49,8 @@ import {
   useAvalonSpaceAskSends,
   useEngineTellChief,
 } from "../engine/useEngineBuild";
+import { cn } from "../../../lib/cn";
+import { useAvalonTextStacks } from "./avalonTextGrows";
 
 /** Adding one, with what to say when it wasn't. Back from the new Space is Home. */
 export function useAddReadyMade(target: AvalonWorkTarget) {
@@ -76,6 +78,7 @@ export function AvalonReadyMadeSpaces(props: {
   /** Lists what is being built as well, where nothing beside this does. */
   readonly withDrafts?: boolean;
 }) {
+  const stacks = useAvalonTextStacks();
   const { target } = props;
   const navigation = useNavigation();
   const gt = useGT();
@@ -140,7 +143,13 @@ export function AvalonReadyMadeSpaces(props: {
                 }
               />
             ) : (
-              <View key={one.space} className="flex-row items-center bg-grouped-card pr-4">
+              <View
+                key={one.space}
+                className={cn(
+                  "bg-grouped-card",
+                  stacks ? "items-start pb-3" : "flex-row items-center pr-4",
+                )}
+              >
                 <RowPressable
                   accessibilityRole="button"
                   accessibilityLabel={`${one.name}, ${one.summary}`}
@@ -149,7 +158,7 @@ export function AvalonReadyMadeSpaces(props: {
                   }
                   android_ripple={{ color: rippleStyle.backgroundColor }}
                   unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
-                  className="min-w-0 flex-1 bg-grouped-card"
+                  className={cn("bg-grouped-card", stacks ? "self-stretch" : "min-w-0 flex-1")}
                 >
                   <ListRowLayout
                     icon={engineIcon(one.icon)}
@@ -158,9 +167,11 @@ export function AvalonReadyMadeSpaces(props: {
                   />
                 </RowPressable>
                 {adds.adding === one.space ? (
-                  <AddingReadyMade />
+                  <View className={stacks ? "px-4" : ""}>
+                    <AddingReadyMade />
+                  </View>
                 ) : (
-                  <View>
+                  <View className={stacks ? "px-4" : ""}>
                     <Button
                       size="compact"
                       tone="secondary"
@@ -185,7 +196,7 @@ export function AddingReadyMade() {
   return (
     <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2">
       <AppActivityIndicator size="small" />
-      <Text textRole="footnote" className="text-foreground-muted">
+      <Text textRole="footnote" className="min-w-0 shrink text-foreground-muted">
         {m(COPY.adding)}
       </Text>
     </View>

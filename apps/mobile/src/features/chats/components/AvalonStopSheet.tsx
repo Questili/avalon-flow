@@ -13,7 +13,7 @@ import { Button } from "../../../components/ui/Button";
 import { IconButton } from "../../../components/ui/IconButton";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
-import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /**
  * A group chat's Stop, as the web's dialog: first that it stops agents only, never people, then
@@ -129,12 +129,15 @@ function AvalonStopSheetRow(props: {
 }) {
   const { copy, row } = props;
   const large = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const state =
     row.stop === "stopping" && props.onStop !== null
       ? copy.stopping
       : row.stop === "finished"
         ? copy.nothingWasRunning
         : null;
+  const said =
+    state === null ? null : <Text className="shrink-0 text-xs text-foreground-muted">{state}</Text>;
   return (
     <View className="flex-row items-center gap-3 border-b border-border py-3.5">
       <AvalonAvatar avatar={avalonAgentAvatar(row.agentId)} size="small" />
@@ -147,9 +150,12 @@ function AvalonStopSheetRow(props: {
             {row.doing}
           </Text>
         )}
+        {stacks ? said : null}
       </View>
       {state !== null ? (
-        <Text className="shrink-0 text-xs text-foreground-muted">{state}</Text>
+        stacks ? null : (
+          said
+        )
       ) : props.onStop === null ? null : (
         <IconButton
           icon="stop.fill"

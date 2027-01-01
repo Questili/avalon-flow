@@ -1,12 +1,10 @@
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { useGT } from "gt-react-native";
-import { Platform, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
 import { GlassSurface } from "../../../components/ui/GlassSurface";
-
-const CONTROL_OVERLAY_OFFSET = (Platform.OS === "android" ? 48 : 44) + 10 - 6;
 
 export function AvalonScrollToEndButton(props: {
   readonly colorScheme: "light" | "dark";
@@ -23,15 +21,16 @@ export function AvalonScrollToEndButton(props: {
   return (
     <View
       pointerEvents="box-none"
-      className="absolute inset-x-4 z-20 items-end"
-      style={{ top: -CONTROL_OVERLAY_OFFSET }}
+      // Held by its foot, so large words grow it up over the feed and never down over the box.
+      className="absolute inset-x-4 z-20 mb-1 items-end"
+      style={{ bottom: "100%" }}
     >
       <GlassSurface
         glassEffectStyle="regular"
         style={{ borderRadius: 999 }}
         className={
           hasUnseen
-            ? "h-11 android:h-12 items-center justify-center"
+            ? "min-h-11 max-w-full android:min-h-12 items-center justify-center"
             : "h-11 w-11 android:h-12 android:w-12 items-center justify-center"
         }
       >
@@ -41,7 +40,7 @@ export function AvalonScrollToEndButton(props: {
           onPress={props.onScrollToEnd}
           className={
             hasUnseen
-              ? "h-11 android:h-12 flex-row items-center justify-center gap-1.5 px-4 active:opacity-70"
+              ? "min-h-11 max-w-full android:min-h-12 flex-row items-center justify-center gap-1.5 px-4 py-1 active:opacity-70"
               : "h-11 w-11 android:h-12 android:w-12 items-center justify-center active:opacity-70"
           }
         >
@@ -51,9 +50,7 @@ export function AvalonScrollToEndButton(props: {
             tintColorClassName="accent-foreground"
           />
           {hasUnseen ? (
-            <Text className="font-t3-medium text-xs text-foreground" numberOfLines={1}>
-              {label}
-            </Text>
+            <Text className="shrink font-t3-medium text-xs text-foreground">{label}</Text>
           ) : null}
         </Pressable>
       </GlassSurface>
