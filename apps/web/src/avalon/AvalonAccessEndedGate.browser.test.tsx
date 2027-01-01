@@ -65,7 +65,10 @@ it.each([
     appAtomRegistry.set(inbox, AsyncResult.success({}));
     await using screen = await render(
       <AppAtomRegistryProvider>
-        <AvalonLiveAccessEndedGate view={<main>Invented project detail</main>} />
+        <AvalonLiveAccessEndedGate
+          view={<main>Invented project detail</main>}
+          signedIn={async () => false}
+        />
       </AppAtomRegistryProvider>,
       { locale },
     );
@@ -77,6 +80,33 @@ it.each([
     await expect.element(screen.getByText("Invented project detail")).not.toBeInTheDocument();
   },
 );
+
+it("opens again instead of saying access ended while the host still has this browser signed in", async () => {
+  const inbox = fixture.inbox as Atom.Writable<
+    AsyncResult.AsyncResult<{ readonly access?: "ended" }>
+  >;
+  appAtomRegistry.set(inbox, AsyncResult.success({ access: "ended" }));
+  // The second time, the page had already loaded again and still ended.
+  for (const reopens of [true, false]) {
+    const reopen = vi.fn(() => reopens);
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonLiveAccessEndedGate
+          view={<main>Invented project detail</main>}
+          signedIn={async () => true}
+          reopen={reopen}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    await vi.waitFor(() => expect(reopen).toHaveBeenCalledTimes(1));
+    if (reopens) {
+      await expect.element(screen.getByText("One moment.")).toBeVisible();
+      expect(document.body.textContent).not.toContain("has ended");
+    } else {
+      await expect.element(screen.getByRole("heading", { name: /has ended/ })).toBeVisible();
+    }
+  }
+});
 
 it("never tells someone who just left that they were removed", async () => {
   const inbox = fixture.inbox as Atom.Writable<

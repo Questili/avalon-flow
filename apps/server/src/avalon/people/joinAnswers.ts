@@ -6,6 +6,7 @@ import type {
 } from "@t3tools/contracts/avalonPeople";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -23,20 +24,19 @@ const isUnused = Effect.fn("AvalonPeople.joinUnused")(function* (sessionId: stri
   return rows.length > 0;
 });
 
+interface KeptJoin {
+  readonly attempt: Buffer;
+  readonly answer: AvalonInviteAcceptResult;
+  readonly until: number;
+}
+
 /**
  * Gives a join its first answer again when that answer was lost on the way: only to whoever sends
  * the link's secret with the joining device's own `attempt`, and never once a device has connected
- * with it. The link is still taken once, for one session. In memory, so no sign-in is written down.
+ * with it. The link is still taken once, for one session. In memory, so no sign-in is written down,
+ * and dropped once its time is up; `scope` ends that wait with the server.
  */
-export function makeJoinAnswers() {
-  const kept = new Map<
-    string,
-    {
-      readonly attempt: Buffer;
-      readonly answer: AvalonInviteAcceptResult;
-      readonly until: number;
-    }
-  >();
+export function makeJoinAnswers(scope: Scope.Scope, kept = new Map<string, KeptJoin>()) {
   const turns = Semaphore.makeUnsafe(1);
   return <E, R>(
     input: AvalonInviteAcceptRequest,
@@ -49,15 +49,28 @@ export function makeJoinAnswers() {
       .withPermits(1)(
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
-          for (const [key, one] of kept) if (one.until <= now) kept.delete(key);
           const held = kept.get(link);
-          if (held !== undefined && NodeCrypto.timingSafeEqual(held.attempt, attempt)) {
+          // The timer below runs late on a computer that slept, so the time is checked here too.
+          if (
+            held !== undefined &&
+            now < held.until &&
+            NodeCrypto.timingSafeEqual(held.attempt, attempt)
+          ) {
             if (yield* isUnused(held.answer.sessionId)) return held.answer;
             kept.delete(link);
           }
           const answer = yield* accept;
           if (kept.size >= MAX_KEPT) kept.delete(kept.keys().next().value!);
-          kept.set(link, { attempt, answer, until: now + ASK_AGAIN_MS });
+          const mine = { attempt, answer, until: now + ASK_AGAIN_MS };
+          kept.set(link, mine);
+          yield* Effect.sleep(ASK_AGAIN_MS).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                if (kept.get(link) === mine) kept.delete(link);
+              }),
+            ),
+            Effect.forkIn(scope),
+          );
           return answer;
         }),
         // The connection may drop between taking the link and keeping its answer.

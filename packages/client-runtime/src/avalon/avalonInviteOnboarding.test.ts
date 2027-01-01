@@ -11,7 +11,11 @@ import * as Layer from "effect/Layer";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { AVALON_JOIN_LINK_SPENT, mapAvalonInviteError } from "./avalonInviteOnboarding.ts";
+import {
+  AVALON_JOIN_LINK_SPENT,
+  avalonJoinUnanswered,
+  mapAvalonInviteError,
+} from "./avalonInviteOnboarding.ts";
 import { BearerConnectionCredential, BearerConnectionProfile } from "../connection/catalog.ts";
 import * as ConnectionDriver from "../connection/driver.ts";
 import { BearerConnectionTarget } from "../connection/model.ts";
@@ -147,7 +151,9 @@ describe("redeeming a teammate's invite while connecting", () => {
     return Effect.gen(function* () {
       const link = "https://remote.example.test/avalon/invite#org.lost.secret";
       yield* joinWith(link).pipe(Effect.flip);
+      expect(avalonJoinUnanswered(link)).toBe(true);
       yield* joinWith(link);
+      expect(avalonJoinUnanswered(link)).toBe(false);
       yield* joinWith("https://remote.example.test/avalon/invite#org.other.secret").pipe(
         Effect.exit,
       );
@@ -161,6 +167,42 @@ describe("redeeming a teammate's invite while connecting", () => {
       expect(proofs.slice(2)).not.toContain(proofs[0]);
     }).pipe(
       Effect.provide(layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502])),
+      Effect.provideService(
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(++made)),
+      ),
+    );
+  });
+
+  it.effect("gives its proof to no other host, and drops it once the host refuses the link", () => {
+    const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+    let made = 0;
+    return Effect.gen(function* () {
+      const link = "https://remote.example.test/avalon/invite#org.moved.secret";
+      const elsewhere = "https://elsewhere.example.test/avalon/invite#org.moved.secret";
+      yield* joinWith(link).pipe(Effect.flip);
+      expect(avalonJoinUnanswered(elsewhere)).toBe(false);
+      yield* joinWith(elsewhere).pipe(Effect.flip);
+      // The other host's no says nothing about this one.
+      expect([avalonJoinUnanswered(elsewhere), avalonJoinUnanswered(link)]).toEqual([false, true]);
+      yield* joinWith(link).pipe(Effect.flip);
+      expect(avalonJoinUnanswered(link)).toBe(false);
+      const sent = calls
+        .filter(({ url }) => url.endsWith(AVALON_INVITE_ACCEPT_ROUTE))
+        .map(({ url, init: { body } }) => [
+          new URL(url).host,
+          JSON.parse(body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body))
+            .attempt,
+        ]);
+      expect(sent).toEqual([
+        ["remote.example.test", "01".repeat(32)],
+        ["elsewhere.example.test", "02".repeat(32)],
+        ["remote.example.test", "01".repeat(32)],
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502, 400, 400]),
+      ),
       Effect.provideService(
         SecureRandom.SecureRandom,
         SecureRandom.make((size) => new Uint8Array(size).fill(++made)),

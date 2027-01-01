@@ -46,6 +46,8 @@ import {
 import { inviteApp } from "../avalon/avalonInviteApp";
 import { AvalonLegalLinks } from "../avalon/AvalonLegalLinks";
 import { avalonInviteLocale } from "../avalon/avalonInviteLanguage";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 
 const SESSION_STATE_ROUTE = "/api/auth/session";
 // The installed desktop app knows only this address as the chats, and holds downloads until it sees it.
@@ -73,6 +75,14 @@ async function browserStanding(): Promise<AvalonBrowserJoinStanding | "unreachab
   }
 }
 
+/** What the last person left unsent goes before the next one's page opens, however slow it is. */
+async function forgetPreviousPerson(): Promise<void> {
+  const environmentId = appAtomRegistry.get(primaryEnvironmentIdAtom);
+  if (environmentId === null) return;
+  const { endAvalonSession } = await import("../avalon/avalonSessionEnd");
+  await endAvalonSession(environmentId, "sign_out");
+}
+
 async function joinHere(
   link: string,
   options?: { readonly again?: boolean; readonly replace?: boolean },
@@ -81,6 +91,7 @@ async function joinHere(
   if (target === null) return "broken";
   const outcome = await acceptAvalonInvite(target.credential, options);
   if (outcome !== "joined") return outcome;
+  if (options?.replace === true) await forgetPreviousPerson();
   // A full load, so the connection starts with the new session and the link leaves history.
   window.location.replace("/avalon");
   return "accepted";
@@ -137,6 +148,8 @@ interface InviteStart {
   readonly app: AvalonInviteAppResult | null;
   readonly company: string | null;
   readonly inviter: string | null;
+  /** Who is signed in here now and whom the link is for; null where the host didn't say. */
+  readonly switching: { readonly from: string; readonly to: string; readonly same: boolean } | null;
 }
 
 export const Route = createFileRoute("/avalon/invite")({
@@ -161,7 +174,7 @@ async function startInvite(link: string): Promise<InviteStart> {
   if (read._tag !== "Link") {
     // Read exactly, the page's own address is never ambiguous; any other refusal is a damaged link.
     const step = read._tag === "Insecure" ? "insecure" : "broken";
-    return { step, app: null, company: null, inviter: null };
+    return { step, app: null, company: null, inviter: null, switching: null };
   }
   const [standing, seen, app] = await Promise.all([
     browserStanding(),
@@ -184,6 +197,7 @@ async function startInvite(link: string): Promise<InviteStart> {
     app: avalonJoinOffersApp(navigator.userAgent) ? app : null,
     company: (seen._tag === "seen" ? seen.company : null) ?? app?.companyName ?? null,
     inviter: seen._tag === "seen" ? seen.inviter : null,
+    switching: seen._tag === "seen" ? (seen.switching ?? null) : null,
   };
 }
 
@@ -211,13 +225,13 @@ function AvalonInviteRoute() {
 }
 
 const standingCopy = avalonJoinStandingCopy("browser");
-const switchCopy = avalonJoinSwitchCopy(null, "browser");
 
 function AvalonInviteView() {
   const context = Route.useRouteContext();
   const start = use(context.start);
   const m = useMessages();
-  const { app, company, inviter } = start;
+  const { app, company, inviter, switching } = start;
+  const switchCopy = avalonJoinSwitchCopy(switching?.from ?? null, "browser", switching?.to);
   const [step, setStep] = useState(start.step);
   const [joining, setJoining] = useState(false);
   const [triedApp, setTriedApp] = useState(false);
@@ -243,13 +257,17 @@ function AvalonInviteView() {
           <StandalonePageHeader
             context={company}
             title={m(standingCopy.alreadyInTitle)}
-            description={m(switchCopy.already)}
+            description={m(
+              switching?.same === true ? switchCopy.own(switching.from) : switchCopy.already,
+            )}
           />
           <div className="mt-6 flex flex-wrap gap-2">
             <Button render={<a href={OPEN_CHATS} />}>{m(standingCopy.openChats)}</Button>
-            <Button variant="outline" disabled={joining} onClick={() => setConfirmSwitch(true)}>
-              {m(standingCopy.signInInstead)}
-            </Button>
+            {switching?.same === true ? null : (
+              <Button variant="outline" disabled={joining} onClick={() => setConfirmSwitch(true)}>
+                {m(standingCopy.signInInstead)}
+              </Button>
+            )}
           </div>
           <AlertDialog open={confirmSwitch} onOpenChange={setConfirmSwitch}>
             <AlertDialogPopup>

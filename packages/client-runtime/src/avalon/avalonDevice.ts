@@ -103,41 +103,55 @@ export const AVALON_THIS_PHONE_COPY = {
     "This phone stops trying to reach it and removes the chats it holds from it. To use it again, connect this phone to it again.",
 } as const;
 
-/** The question a join link asks on a device already signed in to that Avalon as a person. */
-export const avalonJoinSwitchCopy = (signedIn: string | null, device: AvalonDevice = "phone") =>
+/**
+ * The question a join link asks on a device already signed in to that Avalon as a person. `next` is
+ * whom the link is for, which the host tells only a browser signed in there.
+ */
+export const avalonJoinSwitchCopy = (
+  signedIn: string | null,
+  device: AvalonDevice = "phone",
+  next: string | null = null,
+) =>
   ({
     title:
-      signedIn === null
-        ? device === "phone"
-          ? msg("Switch who uses this phone?")
-          : msg("Switch who uses this browser?")
-        : device === "phone"
-          ? msg`Switch this phone from ${{ signedIn }}?`
-          : msg`Switch this browser from ${{ signedIn }}?`,
+      signedIn !== null && next !== null
+        ? msg`Switch this browser from ${{ signedIn }} to ${{ next }}?`
+        : signedIn === null
+          ? device === "phone"
+            ? msg("Switch who uses this phone?")
+            : msg("Switch who uses this browser?")
+          : device === "phone"
+            ? msg`Switch this phone from ${{ signedIn }}?`
+            : msg`Switch this browser from ${{ signedIn }}?`,
     detail:
       signedIn === null
         ? device === "phone"
           ? msg(
-              "This link signs in the person it was made for. Whoever is signed in now is signed out on this phone, and the chats it holds are removed.",
+              "This link signs in the person it was made for. Whoever is signed in now is signed out on this phone. The chats it holds and anything not sent yet are removed.",
             )
           : msg(
-              "This link signs in the person it was made for. Whoever is signed in now is signed out on this browser.",
+              "This link signs in the person it was made for. Whoever is signed in now is signed out on this browser. Anything typed here but not sent is removed.",
             )
         : device === "phone"
-          ? msg`This link signs in the person it was made for. ${{ signedIn }} is signed out on this phone, and the chats it holds are removed.`
-          : msg`This link signs in the person it was made for. ${{ signedIn }} is signed out on this browser.`,
+          ? msg`This link signs in the person it was made for. ${{ signedIn }} is signed out on this phone. The chats it holds and anything not sent yet are removed.`
+          : msg`${{ signedIn }} is signed out on this browser. Anything typed here but not sent is removed.`,
     already:
-      signedIn === null
-        ? device === "phone"
-          ? msg(
-              "This phone is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
-            )
-          : msg(
-              "This browser is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
-            )
-        : device === "phone"
-          ? msg`This phone is signed in to your team's Avalon Flow as ${{ signedIn }}. If this link is for someone else, you can sign in with it instead.`
-          : msg`This browser is signed in to your team's Avalon Flow as ${{ signedIn }}. If this link is for someone else, you can sign in with it instead.`,
+      signedIn !== null && next !== null
+        ? msg`This browser is signed in as ${{ signedIn }}. This link is for ${{ next }}.`
+        : signedIn === null
+          ? device === "phone"
+            ? msg(
+                "This phone is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
+              )
+            : msg(
+                "This browser is signed in to your team's Avalon Flow. If this link is for someone else, you can sign in with it instead.",
+              )
+          : device === "phone"
+            ? msg`This phone is signed in to your team's Avalon Flow as ${{ signedIn }}. If this link is for someone else, you can sign in with it instead.`
+            : msg`This browser is signed in to your team's Avalon Flow as ${{ signedIn }}. If this link is for someone else, you can sign in with it instead.`,
+    /** The link is the signed-in person's own, so there is nobody to switch to. */
+    own: (name: string) =>
+      msg`This browser is already signed in as ${{ name }}, and this link is for the same person. It still works: open it on the phone or browser you want to add.`,
     action: msg("Switch"),
   }) as const;
 

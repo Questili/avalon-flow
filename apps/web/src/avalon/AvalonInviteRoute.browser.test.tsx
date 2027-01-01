@@ -129,12 +129,18 @@ describe("the invite page", () => {
   });
 
   it("prompts signed-in desktop teammates before switching and sends replace: true only on confirmation", async () => {
-    using _link = visitInvite("member-switch");
+    using _link = visitInvite("org.invite.switch");
     using host = inviteHost({
       session: () =>
         Response.json({
           authenticated: true,
           permissions: [`${STORED_ID.prefix}chat`],
+        }),
+      look: () =>
+        Response.json({
+          companyName: "North Mill",
+          inviterName: "Rhea Kapoor",
+          switching: { from: "Zoya Sheikh", to: "Nina Bose", same: false },
         }),
     });
     const router = inviteRouter();
@@ -149,7 +155,10 @@ describe("the invite page", () => {
     );
 
     await screen.getByRole("button", { name: "Sign in with this link instead" }).click();
-    await expect.element(screen.getByText("Switch who uses this browser?")).toBeVisible();
+    await expect
+      .element(screen.getByText("Switch this browser from Zoya Sheikh to Nina Bose?"))
+      .toBeVisible();
+    await expect.element(screen.getByText(/typed here but not sent is removed/)).toBeVisible();
     expect(host.requests.mock.calls.map(([url]) => url)).not.toContain(
       AVALON_INVITE_BROWSER_ACCEPT_ROUTE,
     );
@@ -163,7 +172,7 @@ describe("the invite page", () => {
     );
     expect(acceptCall).toBeDefined();
     expect(JSON.parse(String(acceptCall?.[1]?.body))).toEqual({
-      secret: "member-switch",
+      secret: "org.invite.switch",
       label: "Browser",
       replace: true,
     });

@@ -297,22 +297,22 @@ describe("avalonJoinSwitchCopy and avalonJoinStandingCopy", () => {
     const phoneSwitch = avalonJoinSwitchCopy(null, "phone");
     const browserSwitch = avalonJoinSwitchCopy(null, "browser");
     expect(mSource(phoneSwitch.title)).toContain("this phone");
-    expect(mSource(phoneSwitch.detail)).toContain("chats it holds are removed");
+    expect(mSource(phoneSwitch.detail)).toContain("anything not sent yet are removed");
     expect(mSource(browserSwitch.title)).toContain("this browser");
     expect(mSource(browserSwitch.detail)).toContain("this browser");
-    expect(mSource(browserSwitch.detail)).not.toContain("chats it holds are removed");
+    expect(mSource(browserSwitch.detail)).not.toContain("chats it holds");
     expect(mSource(browserSwitch.already)).toContain("This browser is signed in");
 
     const namedBrowser = avalonJoinSwitchCopy("Arjun", "browser");
     expect(mSource(namedBrowser.title)).toBe("Switch this browser from Arjun?");
     expect(mSource(namedBrowser.detail)).toBe(
-      "This link signs in the person it was made for. Arjun is signed out on this browser.",
+      "Arjun is signed out on this browser. Anything typed here but not sent is removed.",
     );
     expect(mSource(namedBrowser.already)).toContain("as Arjun.");
     const namedPhone = avalonJoinSwitchCopy("Arjun", "phone");
     expect(mSource(namedPhone.title)).toBe("Switch this phone from Arjun?");
     expect(mSource(namedPhone.detail)).toContain(
-      "Arjun is signed out on this phone, and the chats it holds are removed.",
+      "Arjun is signed out on this phone. The chats it holds and anything not sent yet are removed.",
     );
 
     expect(mSource(avalonJoinStandingCopy("phone").fullAccessTitle)).toContain("This phone");

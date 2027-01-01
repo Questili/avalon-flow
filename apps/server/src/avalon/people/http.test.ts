@@ -40,6 +40,7 @@ import { AvalonServer, type Services } from "../AvalonServer.ts";
 import { setProfile } from "../work/companyProfile.ts";
 import * as AvalonPeopleHttp from "./http.ts";
 import * as People from "./AvalonPeople.ts";
+import { makeJoinAnswers } from "./joinAnswers.ts";
 
 const identities = AvalonIdentity.layer.pipe(
   Layer.provide(
@@ -398,6 +399,33 @@ it.effect(
       assert.equal(teammateWithoutReplace.status, 409);
       assert.isNull(teammateWithoutReplace.headers.get("set-cookie"));
 
+      // Only a browser signed in as a teammate hears whom the link would switch it to.
+      const switching = (cookie?: string) =>
+        Effect.promise(async () => {
+          const seen = await handler(
+            new Request(`http://avalon.example${AVALON_INVITE_LOOK_ROUTE}`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(cookie ? { cookie: `${sessions.cookieName}=${cookie}` } : {}),
+              },
+              body: JSON.stringify(
+                avalonInviteLookOf(`http://localhost/avalon/invite#${targetInvite.secret}`)!.look,
+              ),
+            }),
+            routeContext,
+          );
+          return ((await seen.json()) as { switching?: unknown }).switching;
+        });
+      assert.isUndefined(yield* switching());
+      assert.isUndefined(yield* switching(ownerBrowser.token));
+      assert.isUndefined(yield* switching(revokedTeammate.accessToken));
+      assert.deepEqual(yield* switching(activeTeammate.accessToken), {
+        from: "Active Teammate",
+        to: "Incoming Teammate",
+        same: false,
+      });
+
       // Active teammate cookie succeeds once replace: true is confirmed.
       const teammateWithReplace = yield* accept(
         { secret: targetInvite.secret, replace: true },
@@ -405,6 +433,29 @@ it.effect(
       );
       assert.equal(teammateWithReplace.status, 204);
       assert.match(teammateWithReplace.headers.get("set-cookie") ?? "", /HttpOnly/);
+      // Nothing holds the previous person's session any more, so it ends.
+      assert.isTrue(
+        Option.isNone(yield* sessions.verify(activeTeammate.accessToken).pipe(Effect.option)),
+      );
+
+      // A switch asked again, its answer lost, gives the same sign-in and never ends it: the browser
+      // may already hold the new cookie, or still the old one.
+      const tokenOf = (response: Response) =>
+        (response.headers.get("set-cookie") ?? "").split(";")[0]!.split("=")[1]!;
+      const before = tokenOf(teammateWithReplace);
+      const nextInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Next Teammate",
+      });
+      const switchAgain = { secret: nextInvite.secret, replace: true, attempt: "a".repeat(64) };
+      const switched = tokenOf(yield* accept(switchAgain, before));
+      assert.isTrue(Option.isNone(yield* sessions.verify(before).pipe(Effect.option)));
+      for (const cookie of [switched, before]) {
+        const repeated = yield* accept(switchAgain, cookie);
+        assert.equal(repeated.status, 204);
+        assert.equal(tokenOf(repeated), switched);
+        assert.isTrue(Option.isSome(yield* sessions.verify(switched).pipe(Effect.option)));
+      }
 
       // A revoked/expired cookie resolves to unauthenticated and can redeem a fresh invite without replace: true.
       const freshInvite = yield* people.createInvite(ownerSession, {
@@ -415,6 +466,22 @@ it.effect(
       assert.equal(returning.status, 204);
       assert.match(returning.headers.get("set-cookie") ?? "", /HttpOnly/);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("forgets a join's answer on time, with no other join to prompt it", () =>
+  Effect.gen(function* () {
+    const kept = new Map();
+    const answerJoin = makeJoinAnswers(yield* Effect.scope, kept);
+    const people = yield* People.AvalonPeople;
+    const { orgId } = (yield* AvalonIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const { secret } = yield* people.createInvite(ownerSession, { orgId, displayName: "Kept" });
+    yield* answerJoin({ secret, attempt: "a".repeat(64) }, people.accept({ secret }));
+    yield* TestClock.adjust("9 minutes");
+    assert.equal(kept.size, 1);
+    yield* TestClock.adjust("1 minute");
+    assert.equal(kept.size, 0);
+  }).pipe(Effect.provide(layer)),
 );
 
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}

@@ -25,9 +25,12 @@ import { executeEnvironmentHttpRequest, type RemoteEnvironmentRequestError } fro
 export const AVALON_JOIN_LINK_SPENT =
   "This link has already been used or has expired. Ask your team for a new one.";
 
+const linkRefused = (error: RemoteEnvironmentRequestError) =>
+  error._tag === "RemoteEnvironmentAuthUndeclaredStatusError" && error.status === 400;
+
 /** The host answers 400 for a used, expired or revoked invite alike, so one sentence covers them. */
 export function mapAvalonInviteError(error: RemoteEnvironmentRequestError): ConnectionAttemptError {
-  if (error._tag === "RemoteEnvironmentAuthUndeclaredStatusError" && error.status === 400) {
+  if (linkRefused(error)) {
     return new ConnectionBlockedError({
       reason: "authentication",
       detail: AVALON_JOIN_LINK_SPENT,
@@ -58,16 +61,17 @@ export const sendInvitesWith = (fetchFn: typeof globalThis.fetch) => {
   inviteFetch = fetchFn;
 };
 
-// Per link, what proves a repeated join comes from the device that asked first: the host gives that
-// device its first answer again if it never arrived.
+// What proves a repeated join comes from the device that asked first: the host gives that device its
+// first answer again if it never arrived. Kept per host and link, so no other host is ever sent it.
 const attempts = new Map<string, string>();
-const attemptFor = Effect.fn("avalon.joinAttempt")(function* (secret: string) {
-  const known = attempts.get(secret);
+const attemptKey = (requestUrl: string, secret: string) => `${requestUrl}\0${secret}`;
+const attemptFor = Effect.fn("avalon.joinAttempt")(function* (key: string) {
+  const known = attempts.get(key);
   if (known !== undefined) return known;
   const random = yield* Effect.serviceOption(SecureRandom.SecureRandom);
   if (Option.isNone(random)) return undefined;
   const attempt = Hex.encode(yield* random.value.randomBytes(32));
-  attempts.set(secret, attempt);
+  attempts.set(key, attempt);
   return attempt;
 });
 
@@ -101,7 +105,8 @@ function inviteTarget(pairingUrl: string | undefined) {
           ...translatableDetail(msg("The pairing details are invalid.")),
         });
       }
-      const attempt = yield* attemptFor(target.credential);
+      const key = attemptKey(requestUrl, target.credential);
+      const attempt = yield* attemptFor(key);
       const { accessToken } = yield* executeEnvironmentHttpRequest(
         requestUrl,
         10_000,
@@ -119,14 +124,29 @@ function inviteTarget(pairingUrl: string | undefined) {
             ? (request) => request
             : Effect.provideService(FetchHttpClient.Fetch, inviteFetch),
         ),
-      ).pipe(Effect.mapError(mapAvalonInviteError));
-      attempts.delete(target.credential);
+      ).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (linkRefused(error)) attempts.delete(key);
+          }),
+        ),
+        Effect.mapError(mapAvalonInviteError),
+      );
+      attempts.delete(key);
       return new BearerConnectionRegistration({
         ...route,
         credential: new BearerConnectionCredential({ token: accessToken }),
       });
     }),
   };
+}
+
+/** This device pressed Join on the link and never heard back, so a used link may be its own doing. */
+export function avalonJoinUnanswered(link: string) {
+  const target = resolveAvalonInviteTarget(link);
+  if (target === null) return false;
+  const requestUrl = environmentEndpointUrl(target.httpBaseUrl, AVALON_INVITE_ACCEPT_ROUTE);
+  return attempts.has(attemptKey(requestUrl, target.credential));
 }
 
 type AvalonInviteTarget = NonNullable<ReturnType<typeof inviteTarget>>;
