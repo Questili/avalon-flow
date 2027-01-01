@@ -2,9 +2,9 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { chunkLoadState, handleChunkLoadErrors } from "./chunkReloadGuard";
 import {
-  createReloadPress,
   holdRouterReload,
   isReloadOwed,
+  reloadWhenAppAnswers,
   takeOwedReload,
   waitForChunkReloadProbe,
 } from "./chunkReloadGuard.avalon";
@@ -103,30 +103,22 @@ it.each(["missing page URL", "missing fetch"] as const)(
 
 const appAnswers = async () => new Response(null, { headers: { "content-type": "image/png" } });
 
-it("a failed page's first press, double tap included, never reloads without the app; a second does", async () => {
-  vi.useFakeTimers();
-  try {
-    const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError("No route"));
-    using page = setupPage("https://app.example/files", fetch);
-    const press = createReloadPress();
-    expect(await press(() => true)).toBe(false);
-    expect(await press(() => true)).toBe(false);
-    expect(page.reload).not.toHaveBeenCalled();
-    vi.advanceTimersByTime(1_000);
-    await press(() => true);
-    expect(page.reload).toHaveBeenCalledTimes(1);
+it("a press on a failed page reloads only if the app answers and the person still waits for it", async () => {
+  const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new TypeError("No route"));
+  using page = setupPage("https://app.example/files", fetch);
+  // However often it is pressed.
+  expect(await reloadWhenAppAnswers(() => true)).toBe("unreachable");
+  expect(await reloadWhenAppAnswers(() => true)).toBe("unreachable");
+  expect(page.reload).not.toHaveBeenCalled();
 
-    // The app on this same computer answers with the network off.
-    page.navigator.onLine = false;
-    fetch.mockImplementation(appAnswers);
-    expect(await createReloadPress()(() => true)).toBe(true);
-    expect(page.reload).toHaveBeenCalledTimes(2);
-    // Someone who went on to another page keeps what they are doing there.
-    await createReloadPress()(() => false);
-    expect(page.reload).toHaveBeenCalledTimes(2);
-  } finally {
-    vi.useRealTimers();
-  }
+  fetch.mockImplementation(appAnswers);
+  expect(await reloadWhenAppAnswers(() => false)).toBe("kept");
+  expect(page.reload).not.toHaveBeenCalled();
+
+  // The app on this same computer answers with the network off.
+  page.navigator.onLine = false;
+  expect(await reloadWhenAppAnswers(() => true)).toBe("reloading");
+  expect(page.reload).toHaveBeenCalledTimes(1);
 });
 
 it("loads a page whose code was lost in a short drop once the app answers, one time", async () => {

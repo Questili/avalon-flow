@@ -45,27 +45,24 @@ async function appOriginReachable(waitMs?: number): Promise<boolean> {
 }
 
 const PRESS_WAIT_MS = 10_000;
-/** A double tap is one press. */
-const SAME_PRESS_MS = 600;
+/** Long enough to see that it asked, and for the second half of a double tap to be ignored. */
+const MIN_BUSY_MS = 600;
 
 /**
- * The reload behind one failed page's buttons. The first press reloads once the app answers, and
- * resolves false when it doesn't; a second press reloads anyway, since the small file can be out
- * of reach where the app is not. `stillShown` is false once the person has left the page.
+ * Reloads once the app answers, and says whether it did answer. `stillWanted` is asked just before
+ * the reload: the person may have gone on to something it would lose.
  */
-export function createReloadPress(): (stillShown: () => boolean) => Promise<boolean> {
-  let first: { readonly at: number; readonly answers: Promise<boolean> } | undefined;
-  return (stillShown) => {
-    const at = performance.now();
-    if (first === undefined) {
-      const answers = appOriginReachable(PRESS_WAIT_MS).then((reachable) => {
-        if (reachable && stillShown()) window.location.reload();
-        return reachable;
-      });
-      first = { at, answers };
-    } else if (at - first.at >= SAME_PRESS_MS) window.location.reload();
-    return first.answers;
-  };
+export async function reloadWhenAppAnswers(
+  stillWanted: () => boolean,
+): Promise<"reloading" | "kept" | "unreachable"> {
+  const shownBusy = new Promise((resolve) => setTimeout(resolve, MIN_BUSY_MS));
+  if (!(await appOriginReachable(PRESS_WAIT_MS))) {
+    await shownBusy;
+    return "unreachable";
+  }
+  if (!stillWanted()) return "kept";
+  window.location.reload();
+  return "reloading";
 }
 
 export function reloadWhenChunkOriginReachable(reload: () => boolean): boolean {
@@ -114,9 +111,9 @@ export function isReloadOwed(error: unknown): boolean {
   }
 }
 
-/** Takes the owed reload if the app answers, and says whether it did; unanswered, it stays owed. */
-export async function takeOwedReload(error: unknown, stillShown: () => boolean): Promise<boolean> {
-  if (!(await appOriginReachable()) || !stillShown()) return false;
+/** Takes the owed reload if the app answers, and says whether it did; otherwise it stays owed. */
+export async function takeOwedReload(error: unknown, stillWanted: () => boolean): Promise<boolean> {
+  if (!(await appOriginReachable()) || !stillWanted()) return false;
   if (!(error instanceof Error) || !isReloadOwed(error)) return false;
   window.sessionStorage.setItem(routerReloadMark(error), "1");
   window.location.reload();

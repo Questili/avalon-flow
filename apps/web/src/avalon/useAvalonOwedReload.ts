@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { isReloadOwed, takeOwedReload } from "../lib/chunkReloadGuard.avalon";
+import { avalonBusySince } from "./AvalonUpdatedLine";
 
 /**
  * True while a page whose code didn't arrive earlier, such as during a short drop with the pointer
@@ -12,7 +13,8 @@ export function useAvalonOwedReload(error: unknown): boolean {
   useEffect(() => {
     if (!opening) return;
     let shown = true;
-    void takeOwedReload(error, () => shown).then((reloads) => {
+    const wentOn = avalonBusySince();
+    void takeOwedReload(error, () => shown && !wentOn()).then((reloads) => {
       if (shown && !reloads) setOpening(false);
     });
     return () => {

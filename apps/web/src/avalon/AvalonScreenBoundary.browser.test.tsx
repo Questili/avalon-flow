@@ -7,7 +7,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ComponentType } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import {
   answerRpc,
@@ -83,28 +83,63 @@ it("keeps what other pages hold when Try again gets no answer, as offline", asyn
   expect(Option.isSome(AsyncResult.value(appAtomRegistry.get(other)))).toBe(true);
 });
 
-it("says so in the page's place when its code doesn't arrive, and never reloads without the app", async () => {
-  using _environment = installFakeEnvironment([]);
+/** Opens a page whose code never arrives; `answers` is what asking for the app gets. */
+async function openMissingCode(answers: () => Promise<Response>) {
+  const environment = installFakeEnvironment([]);
   const fetch = globalThis.fetch;
-  using _unreachable = vi
+  const probe = vi
     .spyOn(globalThis, "fetch")
     .mockImplementation((input, init) =>
-      String(input).endsWith("/favicon-16x16.png")
-        ? Promise.reject(new TypeError("No route"))
-        : fetch(input, init),
+      String(input).endsWith("/favicon-16x16.png") ? answers() : fetch(input, init),
     );
   // As a build fetches a page's code: Vite tells the page before the import fails.
-  await using _app = await openScheduled(
+  const app = await openScheduled(
     lazyRouteComponent(async () => {
       const payload = new TypeError("Failed to fetch dynamically imported module: /invented.js");
       window.dispatchEvent(Object.assign(new Event("vite:preloadError"), { payload }));
       throw payload;
     }) as never,
   );
+  return {
+    async [Symbol.asyncDispose]() {
+      await app[Symbol.asyncDispose]();
+      probe.mockRestore();
+      environment[Symbol.dispose]();
+      window.sessionStorage.clear();
+    },
+  };
+}
+const noRoute = () => Promise.reject(new TypeError("No route"));
+const checkConnection = page.getByText(/^Check your connection to the server/);
+
+// A reload anywhere in these two fails the file: the runner reports its page was reloaded.
+it("says so in the page's place when its code doesn't arrive, and never reloads without the app", async () => {
+  await using _app = await openMissingCode(noRoute);
   await expect.element(failed).toBeVisible();
   await expect.element(sidebar).toBeVisible();
   expect(page.getByText("invented.js").elements()).toHaveLength(0);
   await tryAgain.dblClick();
-  await expect.element(page.getByText(/^Check your connection to the server/)).toBeVisible();
+  await expect.element(checkConnection).toBeVisible();
+  await tryAgain.click();
+  await expect.element(checkConnection).toBeVisible();
   await expect.element(failed).toBeVisible();
+});
+
+it("shows a press as busy, and keeps what the person types elsewhere when the app answers", async () => {
+  let answer: () => Promise<Response> = noRoute;
+  await using _app = await openMissingCode(() => answer());
+  await expect.element(failed).toBeVisible();
+  const late = Promise.withResolvers<Response>();
+  answer = () => late.promise;
+  await tryAgain.click();
+  await expect.element(tryAgain).toHaveAttribute("aria-busy", "true");
+  const reloadApp = page.getByRole("button", { name: "Reload app" });
+  await expect.element(reloadApp).toHaveAttribute("aria-disabled", "true");
+
+  await userEvent.keyboard("{Meta>}k{/Meta}");
+  const words = page.getByRole("dialog").getByRole("combobox");
+  await words.fill("Invented words");
+  late.resolve(new Response(null, { headers: { "content-type": "image/png" } }));
+  await vi.waitFor(() => expect(document.querySelector('[aria-busy="true"]')).toBeNull());
+  await expect.element(words).toHaveValue("Invented words");
 });

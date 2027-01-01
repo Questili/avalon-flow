@@ -10,6 +10,7 @@ import {
   AVALON_CHECK_CONNECTION,
   AVALON_PAGE_FAILED,
   AVALON_RETRY,
+  AVALON_READ_COPY,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_HELP_COPY } from "@t3tools/client-runtime/avalon/avalonHelp";
 import { useAvalonTryAgain } from "@t3tools/client-runtime/avalon/react/useAvalonTryAgain";
@@ -26,13 +27,16 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Empty, EmptyContent } from "../components/ui/empty";
+import { Spinner } from "../components/ui/spinner";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
-import { createReloadPress } from "../lib/chunkReloadGuard.avalon";
+import { reloadWhenAppAnswers } from "../lib/chunkReloadGuard.avalon";
 import { reportClientError } from "../lib/clientErrorReporting";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AVALON_MAIN_ID } from "./avalonFocus";
+import { reloadPage } from "./avalonPageBuild";
+import { avalonBusySince } from "./AvalonUpdatedLine";
 import { useAvalonOwedReload } from "./useAvalonOwedReload";
 
 /**
@@ -136,15 +140,20 @@ function FailedActions(props: Failure & { readonly reload?: boolean }) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
   const retryButton = useRef<HTMLButtonElement>(null);
-  const [pressReload] = useState(createReloadPress);
-  const [checking, setChecking] = useState(false);
+  const [checking, setChecking] = useState<"retry" | "reload" | null>(null);
   const [unreachable, setUnreachable] = useState(false);
   const { asking, tryAgain } = useAvalonTryAgain(props.onRetry);
-  const reload = async () => {
-    setChecking(true);
-    const reachable = await pressReload(() => retryButton.current !== null);
-    setChecking(false);
-    setUnreachable(!reachable);
+  const retrying = asking || checking === "retry";
+  const busy = retrying || checking === "reload";
+  const reload = async (pressed: "retry" | "reload") => {
+    if (busy) return;
+    setChecking(pressed);
+    setUnreachable(false);
+    const wentOn = avalonBusySince();
+    const answer = await reloadWhenAppAnswers(() => retryButton.current !== null && !wentOn());
+    // On a slow line the page stays a while after the reload has begun.
+    if (answer !== "reloading") setChecking(null);
+    setUnreachable(answer === "unreachable");
   };
   return (
     <>
@@ -152,14 +161,26 @@ function FailedActions(props: Failure & { readonly reload?: boolean }) {
       <Button
         ref={retryButton}
         size="sm"
-        aria-busy={asking || checking}
-        aria-disabled={asking}
-        onClick={isChunkLoadError(props.error) ? () => void reload() : tryAgain}
+        aria-busy={retrying}
+        aria-disabled={busy}
+        onClick={() => {
+          if (isChunkLoadError(props.error)) void reload("retry");
+          else if (!busy) tryAgain();
+        }}
       >
+        {retrying ? <Spinner aria-hidden role="presentation" /> : null}
         {m(AVALON_RETRY)}
       </Button>
       {props.reload === true ? (
-        <Button size="sm" variant="outline" onClick={() => void reload()}>
+        <Button
+          size="sm"
+          variant="outline"
+          aria-busy={checking === "reload"}
+          aria-disabled={busy}
+          // The small file can be out of reach where the app is not, so the person may insist.
+          onClick={() => (unreachable ? reloadPage() : void reload("reload"))}
+        >
+          {checking === "reload" ? <Spinner aria-hidden role="presentation" /> : null}
           <T>Reload app</T>
         </Button>
       ) : null}
@@ -170,6 +191,11 @@ function FailedActions(props: Failure & { readonly reload?: boolean }) {
       >
         {m(isCopied ? AVALON_HELP_COPY.copied : AVALON_HELP_COPY.copy)}
       </Button>
+      {busy ? (
+        <span role="status" className="sr-only">
+          {m(AVALON_READ_COPY.loading)}
+        </span>
+      ) : null}
       {unreachable ? (
         <p role="status" className="w-full text-xs text-muted-foreground">
           {m(AVALON_CHECK_CONNECTION)}
