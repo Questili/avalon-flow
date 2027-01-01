@@ -218,7 +218,7 @@ Delegation is a future design, not an Avalon Flow approval path. Any new delegat
 
 ### 9.7 Audit
 
-Governed actions are recorded in the operations log and kept for good; only mailbox reads are deleted, after 90 days. The separate append-only audit chain was removed. Device sessions are managed separately.
+Governed actions are recorded in the operations log and kept for good; only mailbox and calendar reads are deleted, after 90 days. The separate append-only audit chain was removed. Device sessions are managed separately.
 
 ### 9.8 Agents from other owners
 

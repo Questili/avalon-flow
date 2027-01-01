@@ -30,7 +30,24 @@ The App's webhook exists only as a reason to look sooner: Avalon Flow points it 
 `avalon_operations` is the log of governed actions through
 [Operations.ts](../../../apps/server/src/avalon/operations/Operations.ts): what was sent or changed,
 who tapped, when, to whom and with what result, including what was held, refused or failed. It is the
-company's proof, so those rows are kept for good. Only reads of a mailbox Avalon Flow runs, that nobody
-was asked to allow, are deleted, after 90 days (`pruneOldOperations`). What a confirmed send said is on
-its `avalon_connection_asks` row, which is kept too. The per-company `avalon_audit`
-hash chain and its `avalon.audit.*` reads were removed; the table stays only in historical migrations.
+company's proof, so those rows are kept for good. Only mailbox and calendar reads through Avalon Flow's
+own tools, that nobody was asked to allow, are deleted, after 90 days (`pruneOldOperations`).
+
+So customers' addresses stay too. A sent mail's row holds its recipients; its subject and words are on
+its `avalon_connection_asks` row, which is also kept. A mail refused before it became a card can hold
+its subject and words in the log row itself, cut at 8 KB.
+
+No button or setting deletes these rows, and clearing chats, disconnecting a mailbox or removing a
+person leaves them. They go with the whole database, when the host is wiped.
+[`wipe-company.sh`](../../../ops/avalon/host/wipe-company.sh) deletes the data folder, which holds the
+database and any copy a restore moved aside, and the copies `update.sh` and the clear-all made in their
+usual folders. It is plain deletion; destroying the server and its disks is what erases them.
+
+It doesn't delete the nightly backups, on their own disk or another server, the continuous copy in a
+storage bucket, update copies kept in a custom folder, or the provider's snapshots. Avalon Flow no
+longer ages those out once the host has stopped, so each holds the log until somebody deletes it: the
+script prints them as a checklist, and [the runbook](../../operations/avalon-client-hosts.md) has the
+steps.
+
+The per-company `avalon_audit` hash chain and its `avalon.audit.*` reads were removed; the table stays
+only in historical migrations.
