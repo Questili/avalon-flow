@@ -1957,8 +1957,9 @@ export const make = Effect.gen(function* () {
     watched: ReadonlyMap<string, { readonly repo: string }>,
   ) {
     const rows = yield* sql<{ repo: string; at: number }>`SELECT repo, MAX(at) AS at
-      FROM avalon_github_handled WHERE org_id = ${orgId} AND at > ${now - REVIEWED_KEPT_MS}
-        AND ((substr(trigger_key, 1, 7) = 'review:' AND outcome IN ('woke', ${FIRST_REVIEW_HEAD}))
+      FROM avalon_github_handled WHERE org_id = ${orgId}
+        AND ((substr(trigger_key, 1, 7) = 'review:' AND outcome IN ('woke', ${FIRST_REVIEW_HEAD})
+            AND at > ${now - REVIEWED_KEPT_MS})
           OR (substr(trigger_key, 1, 6) = 'draft:' AND outcome = 'seen'))
       GROUP BY repo ORDER BY repo`;
     return rows.flatMap((row) => {

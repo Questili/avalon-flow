@@ -3604,6 +3604,7 @@ describe("REST 512 KB output cap handling", () => {
       const his = open("Closes #1");
       const agents = open(signed("Closes #2", "Tech lead"));
       yield* look(github, 10);
+      yield* look(github, 40 * 24 * 60);
       for (const number of [his, agents]) github.ready({ repo: REPO, number });
       yield* look(github);
       assert.deepStrictEqual(
