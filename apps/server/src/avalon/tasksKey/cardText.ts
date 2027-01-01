@@ -10,6 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { guardMailText } from "../connections/mailSecretGuard.ts";
+import { filesBackForModel } from "../files/filesBack.ts";
 
 const choice = Schema.decodeUnknownOption(AvalonChoiceCardState);
 const deferral = Schema.decodeUnknownOption(AvalonDeferralCard);
@@ -59,7 +60,7 @@ export function cardText(widget: AvalonWidget) {
         ...extra,
         blocks?.status?.text,
         card.outcome?.title,
-        card.outcome?.text,
+        filesBackForModel(card.outcome?.text),
         card.answerWords,
         answered.subject,
         send?.body,

@@ -175,6 +175,8 @@ import { previewRow } from "./chatRowPreview.ts";
 import { compactInboxSnapshot } from "./inboxGroupRows.ts";
 import { linkAccessStamp, withLinks } from "./messageLinks.ts";
 import { namedForViewer } from "./namedForViewer.ts";
+import { filesBackText } from "../files/filesBack.ts";
+import type { AvalonFilesChanged } from "@t3tools/contracts/avalonFiles";
 import {
   asWritten,
   keepCardNames,
@@ -578,6 +580,8 @@ export type AvalonChatServiceShape = {
     readonly widgetId: AvalonWidgetId;
     readonly batchId: string;
     readonly personId: AvalonPersonId;
+    /** What the Undo did: the card says when something came back under a new name. */
+    readonly changed: Pick<AvalonFilesChanged, "items" | "placed">;
   }) => Effect.Effect<void, ServiceError>;
   readonly reopenAnswered: (input: {
     readonly orgId: AvalonOrgId;
@@ -5855,13 +5859,13 @@ const make = Effect.gen(function* () {
       const at = yield* now;
       const widget = yield* repo.updateWidget({
         ...existing.value,
-        // Only a name and a time are added.
+        // Only a name, a time and words that name no file are added.
         audience: "chat",
         state: {
           ...card,
           outcome: {
             ...outcome,
-            text: "The files are back as they were.",
+            text: filesBackText(input.changed),
             undone: { personId: input.personId, name: person?.displayName ?? "Someone", at },
           },
         },
