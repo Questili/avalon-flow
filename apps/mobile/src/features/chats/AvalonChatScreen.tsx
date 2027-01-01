@@ -1,3 +1,4 @@
+import { AVALON_CHATS_MUTE } from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import { avalonImportFileName } from "@t3tools/client-runtime/avalon/engine/importFile";
 import { getMessages, msg, useGT, useLocale, useMessages } from "gt-react-native";
 import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
@@ -290,6 +291,7 @@ import { avalonDraftKey } from "./state/avalonDraftKey";
 import { avalonRescueDraft, type AvalonRescueDraftResult } from "./state/avalonRescueDraft";
 import { useAvalonTaskDiscussWords } from "./components/avalonTaskDiscussWords";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { useAvalonTap } from "./state/useAvalonTap";
 
 const { useAvalonChatSession } = makeAvalonChatSessionHooks(avalonHookApp);
 const { useAvalonChatReactions } = makeAvalonChatReactionHooks(avalonHookApp);
@@ -424,7 +426,7 @@ function AvalonLiveChat(props: {
   const away = pairProfile === undefined ? null : avalonAwayLine(pairProfile, { mine: false });
   const navigation = useNavigation();
   const canMute = useAtomValue(avalonClient.mute.permissionAtom(props.environmentId));
-  const runMute = useAtomCommand(avalonClient.mute, feedWords(AVALON_CHAT_COPY.muting));
+  const runMute = useAvalonTap(avalonClient.mute, feedWords);
   const restorable = session.retired?.restorable ?? null;
 
   const retry = () => {
@@ -468,7 +470,10 @@ function AvalonLiveChat(props: {
             : {
                 muted,
                 toggle: () => {
-                  void runMute({ environmentId, input: { chatId, muted: !muted } });
+                  void runMute(
+                    { environmentId, input: { chatId, muted: !muted } },
+                    AVALON_CHATS_MUTE.failed(!muted),
+                  );
                 },
               }
         }

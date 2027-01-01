@@ -1,3 +1,4 @@
+import { AVALON_TAP_FAILED } from "@t3tools/client-runtime/avalon/react/avalonTap";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonAccessAtom } from "@t3tools/client-runtime/avalon/avalonAccess";
 import {
@@ -16,10 +17,10 @@ import { Platform } from "react-native";
 
 import { connectionAtomRuntime } from "../../connection/runtime";
 import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
-import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { SettingsRow } from "../settings/components/SettingsRow";
 import { SettingsSection } from "../settings/components/SettingsSection";
 import { avalonClient } from "./state/avalonClient";
+import { avalonOpenLink } from "./avalonTaps";
 
 const noStatus: ReturnType<typeof avalonClient.hostStatusList> = Atom.make(AsyncResult.initial());
 const noHelp: ReturnType<typeof avalonClient.appHelp> = Atom.make(AsyncResult.initial());
@@ -49,6 +50,7 @@ export function AvalonGetHelp(props: {
   );
   const contact = avalonHelpContact(help);
   const mailto = contact?.mailto ?? null;
+  const address = contact?.email ?? null;
   const page = contact?.url ?? null;
   const [copied, setCopied] = useState<"copied" | "failed" | null>(null);
   const copy = () =>
@@ -68,11 +70,11 @@ export function AvalonGetHelp(props: {
       title={m(AVALON_HELP_COPY.title)}
       footer={m(contact === null ? AVALON_HELP_COPY.noContact : AVALON_HELP_COPY.withContact)}
     >
-      {mailto === null || contact?.email == null ? null : (
+      {mailto === null || address === null ? null : (
         <SettingsRow
           icon="envelope"
-          label={contact.email}
-          onPress={() => void tryOpenExternalUrl(mailto)}
+          label={address}
+          onPress={() => void avalonOpenLink(mailto, AVALON_TAP_FAILED.mail(address))}
         />
       )}
       {page === null ? null : (
@@ -80,7 +82,7 @@ export function AvalonGetHelp(props: {
           labelWholeWords
           icon="safari"
           label={m(AVALON_HELP_COPY.openPage)}
-          onPress={() => void tryOpenExternalUrl(page)}
+          onPress={() => void avalonOpenLink(page)}
         />
       )}
       <SettingsRow icon="doc.text" label={gt`Legal`} fullScreenTarget="SettingsLegal" />

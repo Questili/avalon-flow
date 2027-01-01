@@ -32,6 +32,8 @@ export interface AvalonHookApp<R, ER> {
     options?: string | AtomCommandOptions,
   ) => (value: W) => Promise<AtomCommandResult<A, E>>;
   readonly avalonHostConnected: (environmentId: EnvironmentId) => boolean;
+  /** The app's notice for a press that didn't happen, where the screen has no place to say so. */
+  readonly sayProblem: (problem: string) => void;
   /** A fresh id for a request the host must see once. */
   readonly newId: () => string;
   readonly useLiveActive: () => boolean;

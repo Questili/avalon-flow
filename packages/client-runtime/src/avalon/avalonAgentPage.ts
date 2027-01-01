@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+
 import { avalonDomainSlug } from "./avalonLeadPresentation.ts";
 import { avalonNow } from "./avalonNow.ts";
 import { avalonMidSentence, avalonWorkAllDay, avalonWorkNameOfText } from "./avalonWork.ts";
@@ -112,6 +114,9 @@ export const AVALON_AGENT_PAGE = {
   writeForMe: "Write one for me",
   writeForMeDetail: "After you create it, the Chief of staff drafts its character with you.",
   characterField: "Character",
+  characterNotSaved: msg(
+    "Your agent is ready, but its Character wasn't saved. Write it again on the agent's page.",
+  ),
   characterPlaceholder:
     "Who it is: an archetype, what it loves, what it pushes back on, how it writes.",
   introPlaceholder: "What teammates can ask it for, in a line.",

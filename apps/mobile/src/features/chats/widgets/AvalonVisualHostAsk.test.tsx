@@ -110,7 +110,7 @@ vi.mock("../../../lib/attachmentDownload", () => ({
   downloadAndShareAttachment: async () => true,
   shareGeneratedAttachment: async () => true,
 }));
-vi.mock("../../../lib/openExternalUrl", () => ({ tryOpenExternalUrl: async () => true }));
+vi.mock("../avalonTaps", () => ({ avalonOpenLink: async () => {} }));
 vi.mock("../../../state/assets", () => ({
   useAssetUrlState: (_environment: unknown, resource: { readonly attachmentId: string }) =>
     host.offline

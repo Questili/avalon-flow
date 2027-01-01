@@ -380,7 +380,7 @@ describe("an unsent message on the phone", () => {
     expect(announce.mock.calls.map(([line]) => line)).toEqual(["Copied", "Retry requested."]);
     copy.mockResolvedValueOnce(false);
     await tap("Copy");
-    expect(alert).toHaveBeenCalledWith("Couldn't copy the text.");
+    expect(alert).toHaveBeenCalledWith("Couldn't copy it. Try again.");
     expect(announce).toHaveBeenCalledTimes(2);
   });
 

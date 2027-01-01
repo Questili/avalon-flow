@@ -57,6 +57,7 @@ import { useAvalonAgentModels } from "./useAvalonAgentModels";
 import { prefillAvalonDraft } from "./avalonDraft";
 import { avalonSettingsSectionIn, openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { avalonLeadFormAtom, type AvalonLeadFormTarget } from "./avalonLeadForm";
+import { toastAvalonProblem } from "./avalonUndoToast";
 
 const closeLeadForm = () => appAtomRegistry.set(avalonLeadFormAtom, null);
 
@@ -157,11 +158,14 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
           }).then(async (result) => {
             if (result._tag !== "Success") return { cause: squashAtomCommandFailure(result) };
             // The host gives every new agent a starter character; the owner's own replaces it.
-            if (character.trim() !== "")
-              await setCharacterBody({
+            if (character.trim() !== "") {
+              const written = await setCharacterBody({
                 environmentId,
                 input: { orgId, agentId: result.value.agentId, body: character.trim() },
               });
+              if (written._tag !== "Success")
+                toastAvalonProblem(m(AVALON_AGENT_PAGE.characterNotSaved));
+            }
             const chief = Option.getOrNull(AsyncResult.value(leads))?.leads.find(
               (held) => held.domain === "chief-of-staff" && held.retired === undefined,
             );

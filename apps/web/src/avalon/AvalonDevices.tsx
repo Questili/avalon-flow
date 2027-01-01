@@ -49,7 +49,6 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { QRCodeSvg } from "../components/ui/qr-code";
-import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { authEnvironment } from "../state/auth";
 import { useManagedPolicy } from "../state/managedPolicy";
@@ -70,6 +69,7 @@ import {
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonCopy } from "./useAvalonCopy";
 
 interface AvalonDevicesTarget {
   readonly environmentId: EnvironmentId;
@@ -577,9 +577,7 @@ function CopyButton(props: {
   readonly label: string;
   readonly what: string;
 }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget(props.what),
-  });
+  const { copyToClipboard, isCopied } = useAvalonCopy(props.what);
   return (
     <Button size="sm" variant="outline" onClick={() => copyToClipboard(props.text)}>
       {isCopied ? <CheckIcon /> : <CopyIcon />}

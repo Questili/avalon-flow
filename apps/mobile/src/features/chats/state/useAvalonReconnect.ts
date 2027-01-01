@@ -1,9 +1,4 @@
-import {
-  EnvironmentRegistry,
-  connectionRoutes,
-  routeHttpBaseUrl,
-  type SupervisorConnectionState,
-} from "@t3tools/client-runtime/connection";
+import { connectionRoutes, routeHttpBaseUrl } from "@t3tools/client-runtime/connection";
 import {
   avalonJoinSignedInAs,
   avalonReplacedComputers,
@@ -11,15 +6,11 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonDevice";
 import { classifyAvalonProbe } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
-  avalonReconnectStep,
-  type AvalonReconnectStatus,
-} from "@t3tools/client-runtime/avalon/avalonScreenState";
-import { createRuntimeCommand, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+  createAvalonReconnect,
+  makeAvalonReconnectHooks,
+} from "@t3tools/client-runtime/avalon/react/avalonReconnectHooks";
+import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import * as Duration from "effect/Duration";
-import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
-import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
@@ -37,100 +28,14 @@ import { avalonLeavingAtom, avalonLetGo, avalonSignOutThenEnd } from "./avalonLe
 import { avalonCachedOrgsAtom, avalonClient } from "./avalonClient";
 import { useAvalonHostAt } from "./useAvalonHost";
 
-// Past this the supervisor is still backing off, so the button stops claiming an attempt.
-const RECONNECT_WAIT = Duration.seconds(20);
+const avalonReconnect = createAvalonReconnect(connectionAtomRuntime);
 
-/**
- * Retries the host's connection now through the registry, then follows its state until the
- * attempt connects or fails. The retry runs on the first state, so the subscription sees it.
- */
-const avalonReconnect = createRuntimeCommand(connectionAtomRuntime, {
-  label: "avalon:reconnect",
-  concurrency: { mode: "singleFlight", key: (environmentId: EnvironmentId) => environmentId },
-  execute: (environmentId: EnvironmentId) =>
-    EnvironmentRegistry.EnvironmentRegistry.pipe(
-      Effect.flatMap((registry) =>
-        registry.stateChanges(environmentId).pipe(
-          Stream.zipWithIndex,
-          Stream.tap(([, index]) => (index === 0 ? registry.retryNow(environmentId) : Effect.void)),
-          Stream.mapAccum(
-            (): { attempted: boolean; before: SupervisorConnectionState | null } => ({
-              attempted: false,
-              before: null,
-            }),
-            (acc, [state]) => {
-              const before = acc.before ?? state;
-              const step = avalonReconnectStep(acc.attempted, state, before);
-              return [{ attempted: step.attempted, before }, [step.outcome]] as const;
-            },
-          ),
-          Stream.filter((outcome) => outcome !== "pending"),
-          Stream.runHead,
-        ),
-      ),
-      Effect.timeoutOption(RECONNECT_WAIT),
-      Effect.map((outcome) => Option.flatten(outcome).pipe(Option.getOrElse(() => "failed"))),
-      Effect.orElseSucceed(() => "failed" as const),
-    ),
+export const { useAvalonReconnect } = makeAvalonReconnectHooks({
+  useAtomCommand,
+  reconnect: avalonReconnect,
+  // The notice announces failures itself and leaves on a success, so VoiceOver hears that here.
+  onReconnected: () => AccessibilityInfo.announceForAccessibility("Reconnected"),
 });
-
-/** The Offline notice's Reconnect action: pending while it tries, then gone or failed. */
-export function useAvalonReconnect(environmentId: EnvironmentId | null): {
-  readonly status: AvalonReconnectStatus;
-  readonly reconnect: (() => void) | null;
-} {
-  const run = useAtomCommand(avalonReconnect, { reportFailure: false });
-  const [state, setState] = useState<{
-    readonly environmentId: EnvironmentId | null;
-    readonly status: AvalonReconnectStatus;
-  }>({ environmentId, status: "idle" });
-  if (state.environmentId !== environmentId) {
-    setState({ environmentId, status: "idle" });
-  }
-  const active = useRef<{ environmentId: EnvironmentId | null; generation: number }>({
-    environmentId,
-    generation: 0,
-  });
-  const pendingGeneration = useRef<number | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tracks the active host and ignores late completions after host change or unmount
-  useLayoutEffect(() => {
-    const nextGeneration = active.current.generation + 1;
-    active.current = { environmentId, generation: nextGeneration };
-    pendingGeneration.current = null;
-    return () => {
-      active.current = { environmentId: null, generation: nextGeneration + 1 };
-      pendingGeneration.current = null;
-    };
-  }, [environmentId]);
-
-  if (environmentId === null) return { status: "idle", reconnect: null };
-  const status: AvalonReconnectStatus =
-    state.environmentId === environmentId ? state.status : "idle";
-  const reconnect = () => {
-    const { environmentId: activeEnv, generation } = active.current;
-    if (
-      status === "pending" ||
-      activeEnv !== environmentId ||
-      pendingGeneration.current === generation
-    )
-      return;
-    pendingGeneration.current = generation;
-    setState({ environmentId, status: "pending" });
-    void run(environmentId).then((result) => {
-      if (
-        active.current.environmentId !== environmentId ||
-        active.current.generation !== generation
-      )
-        return;
-      if (pendingGeneration.current === generation) pendingGeneration.current = null;
-      const connected = result._tag === "Success" && result.value === "connected";
-      // A success removes the notice, which announces failures itself, so VoiceOver hears it here.
-      if (connected) AccessibilityInfo.announceForAccessibility("Reconnected");
-      setState({ environmentId, status: connected ? "idle" : "failed" });
-    });
-  };
-  return { status, reconnect };
-}
 
 /**
  * A page's Try again: off the host, it first reconnects as the Offline notice's Reconnect does,

@@ -1,3 +1,4 @@
+import { AVALON_TAP_FAILED } from "@t3tools/client-runtime/avalon/react/avalonTap";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -22,7 +23,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
-import { Platform, Share, View } from "react-native";
+import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
@@ -31,13 +32,13 @@ import { EmptyState } from "../../../components/ui/EmptyState";
 import { ErrorBanner } from "../../../components/ui/ErrorBanner";
 import { ListSection } from "../../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../../lib/clock";
-import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { environmentSession } from "../../../state/session";
 import { useAvalonPreventRemove } from "../avalonFormNavigation";
-import { avalonInviteLinkUnsaved, avalonShareConfirmsSave } from "../avalonLeaveGuards";
+import { avalonInviteLinkUnsaved } from "../avalonLeaveGuards";
 import { useAvalonPublicUrl } from "../state/avalonChatOnly";
 import { EnginePersonSpaces } from "../engine/govern/EnginePersonSpaces";
 import { AvalonQrCode } from "./AvalonQrCode";
+import { avalonCopy, avalonShare } from "../avalonTaps";
 
 /**
  * A teammate's link, shown once with QR code, copy, share sheet, and live join status. The caller
@@ -201,24 +202,13 @@ export function AvalonInviteLink(props: {
           tone="primary"
           icon="square.and.arrow.up"
           label="Share link"
-          // Closing the share sheet without sending is not a failure.
           onPress={() =>
-            void Share.share({
-              title: sharePayload.title,
-              message: sharePayload.message,
+            void avalonShare(
+              { title: sharePayload.title, message: sharePayload.message },
+              AVALON_TAP_FAILED.shareLink,
+            ).then((kept) => {
+              if (kept) setShared(true);
             })
-              .then((outcome) => {
-                if (
-                  avalonShareConfirmsSave({
-                    platformOs: Platform.OS,
-                    action: outcome?.action,
-                    dismissedAction: Share.dismissedAction,
-                  })
-                ) {
-                  setShared(true);
-                }
-              })
-              .catch(() => undefined)
           }
         />
         <Button
@@ -226,7 +216,7 @@ export function AvalonInviteLink(props: {
           icon={copied ? "checkmark" : "doc.on.doc"}
           label={copied ? "Copied" : "Copy link"}
           onPress={() =>
-            void tryCopyTextWithHaptic(link, { target: "invite link" }).then((ok) => {
+            void avalonCopy(link, "invite link").then((ok) => {
               if (ok) setCopied(true);
             })
           }

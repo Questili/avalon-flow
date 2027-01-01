@@ -1329,7 +1329,7 @@ export function avalonFeedViewer(
 
 /** Words in an open chat and its rows. */
 export const AVALON_CHAT_COPY = {
-  muting: msg("Muting this chat"),
+  reactionFailed: msg("Couldn't change your reaction."),
   nameAgent: msg("Name an agent with @ to get an answer"),
   back: "Back to chats",
   /** A wide window lists the chats beside one; its way back is the Chats home. */

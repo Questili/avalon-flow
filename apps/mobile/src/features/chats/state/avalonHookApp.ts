@@ -6,6 +6,7 @@ import { useAppForeground } from "../../../lib/appState";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
+import { sayAvalonProblem } from "../avalonTaps";
 import { avalonClient, avalonReads } from "./avalonClient";
 import { avalonHostConnected } from "./useAvalonHost";
 
@@ -23,6 +24,7 @@ export const avalonHookApp = {
   runtime: connectionAtomRuntime,
   useAtomCommand,
   avalonHostConnected,
+  sayProblem: sayAvalonProblem,
   newId: uuidv4,
   useLiveActive: useAvalonMobileLiveActive,
 } satisfies AvalonHookApp<never, unknown>;

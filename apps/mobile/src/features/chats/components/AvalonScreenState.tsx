@@ -24,6 +24,7 @@ import {
   AVALON_USE_THIS_HOST,
   avalonHostSignedOut,
   avalonStandInLine,
+  avalonStandInMessage,
   splitAvalonStandInMessage,
   type AvalonRouteHost,
 } from "@t3tools/client-runtime/avalon/avalonHost";
@@ -317,7 +318,7 @@ export function useAvalonStandIn(environmentId?: EnvironmentId) {
   if (line === null || host._tag !== "host") return null;
   if (environmentId !== undefined && environmentId !== host.environmentId) return null;
   return {
-    message: status === "failed" ? `${line.message} Still no answer.` : line.message,
+    message: avalonStandInMessage(line.message, status === "failed"),
     action: reconnect === null ? null : status === "pending" ? "Trying…" : m(AVALON_RETRY),
     onPress: status === "pending" ? null : reconnect,
     onUseHere: () => useHere(line.shown),

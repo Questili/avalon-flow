@@ -18,7 +18,6 @@ import { IconButton } from "../../../components/ui/IconButton";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { cn } from "../../../lib/cn";
-import { copyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import {
   SelectableMarkdownText,
   type NativeMarkdownTextStyle,
@@ -34,6 +33,7 @@ import {
 import { avalonHaptics } from "../avalonHaptics";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
+import { avalonCopy } from "../avalonTaps";
 
 const PER_ROW = 6;
 // Six across: 52 pt where there is room, and at 320 pt still 44 with a gap between.
@@ -255,7 +255,7 @@ export function AvalonMessageSheet(props: {
                       icon="doc.on.doc"
                       label={gt({ context: "verb, copies the message text" })`Copy`}
                       onPress={() => {
-                        copyTextWithHaptic(props.body, { target: "avalon-message" });
+                        void avalonCopy(props.body, "avalon-message");
                         onClose();
                       }}
                     />

@@ -42,7 +42,6 @@ import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import * as Dialog from "../../../components/ui/Dialog";
 import { shareGeneratedAttachment } from "../../../lib/attachmentDownload";
-import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { refreshAssetUrl, useAssetUrlState } from "../../../state/assets";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { useHtmlRenderTheme } from "../../threads/HtmlRenderWebView";
@@ -51,6 +50,7 @@ import { avalonClient } from "../state/avalonClient";
 import { fromVisualPage } from "./avalonVisualMessage";
 import { AvalonVisualHostAsk } from "./AvalonVisualHostAsk";
 import { AvalonVisualOutsideWaits } from "./AvalonVisualOutsideWaits";
+import { avalonOpenLink } from "../avalonTaps";
 
 // A link request counts only this soon after the reader touched the visual.
 const TOUCH_WINDOW_MS = 1500;
@@ -202,7 +202,7 @@ function AvalonVisualWebView(props: {
       onCancel: done,
       onConfirm: () => {
         done();
-        void tryOpenExternalUrl(url, "external-link");
+        void avalonOpenLink(url);
       },
     });
   };

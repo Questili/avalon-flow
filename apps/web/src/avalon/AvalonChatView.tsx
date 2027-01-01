@@ -130,7 +130,6 @@ import { useSidebar } from "../components/ui/sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip";
 import { Spinner } from "../components/ui/spinner";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { AVALON_TOUCH_HIT } from "./avalonTouchHit";
 import { useAvalonChatCovered } from "./avalonChatCovered";
@@ -214,6 +213,7 @@ import {
 import { AvalonComposerContextStrip } from "./AvalonComposerContextStrip";
 import { AvalonWorkTrail } from "./AvalonWorkTrail";
 import { useAvalonPresenceNow, useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonCopy } from "./useAvalonCopy";
 import { AvalonStandInLine } from "./AvalonStandInLine";
 import { avalonLazy, AvalonLazy } from "./AvalonLazy";
 import { AVALON_COMPOSER_ATTRIBUTE, AvalonLoadingLine } from "./AvalonPageLine";
@@ -669,7 +669,7 @@ function AvalonChatStateView(props: {
 function AvalonGoneDraft(props: { readonly draftKey: string }) {
   const gt = useGT();
   const text = useAtomValue(avalonDraftAtom(props.draftKey));
-  const { copyToClipboard, isCopied: copied } = useCopyToClipboard();
+  const { copyToClipboard, isCopied: copied } = useAvalonCopy();
   if (text.trim() === "") return null;
   return (
     <EmptyContent>

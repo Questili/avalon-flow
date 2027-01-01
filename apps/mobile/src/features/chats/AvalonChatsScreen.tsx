@@ -1,4 +1,3 @@
-import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_CHIEF_OF_STAFF } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import type { AvalonScreenTarget } from "@t3tools/client-runtime/avalon/avalonScreenReads";
@@ -35,7 +34,6 @@ import { AvalonJoinSetupSheet } from "./components/AvalonJoinSetupSheet";
 import { AvalonScrollView, useAvalonBottomInset } from "./components/AvalonScrollView";
 import { useAppActive } from "../../lib/appState";
 import { AVALON_ONLY } from "../../lib/avalonOnly";
-import { useAtomCommand } from "../../state/use-atom-command";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AvalonUnderSheet } from "./components/AvalonSheetTyping";
@@ -75,6 +73,7 @@ import {
   type AvalonPausedAgents,
 } from "@t3tools/client-runtime/avalon/avalonStop";
 import {
+  AVALON_CHATS_MUTE,
   avalonChatListAgents,
   avalonChatListFold,
   avalonChatListGroups,
@@ -138,6 +137,7 @@ import {
 } from "./components/avalonRowMotion";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
+import { useAvalonTap } from "./state/useAvalonTap";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
 
@@ -736,44 +736,46 @@ function AvalonChatsFoldedList(props: {
   const [openNow, setOpenNow] = useState<boolean | null>(null);
   const open = openNow ?? (AsyncResult.isSuccess(saved) && saved.value);
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(state.environmentId));
-  const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
+  const runPin = useAvalonTap(avalonClient.pin, m);
   const pinOf = (row: AvalonChatListRow) =>
     canPin
       ? {
           pinned: row.pinnedAt !== null,
           onToggle: () => {
             avalonRowsMove();
-            void runPin({
-              environmentId: state.environmentId,
-              input: { chatId: row.chat.chatId, pinned: row.pinnedAt === null },
-            });
+            const pinned = row.pinnedAt === null;
+            void runPin(
+              { environmentId: state.environmentId, input: { chatId: row.chat.chatId, pinned } },
+              AVALON_CHATS_PIN.failed(pinned),
+            );
           },
         }
       : undefined;
   const canMarkUnread = useAtomValue(avalonClient.markUnread.permissionAtom(state.environmentId));
-  const runMarkUnread = useAtomCommand(avalonClient.markUnread, AVALON_CHATS_UNREAD.failed);
+  const runMarkUnread = useAvalonTap(avalonClient.markUnread, m);
   const markUnreadOf = (row: AvalonChatListRow) =>
     canMarkUnread && avalonChatListRowMarksUnread(row)
       ? () => {
           avalonRowsMove();
-          void runMarkUnread({
-            environmentId: state.environmentId,
-            input: { chatId: row.chat.chatId },
-          });
+          void runMarkUnread(
+            { environmentId: state.environmentId, input: { chatId: row.chat.chatId } },
+            AVALON_CHATS_UNREAD.failed,
+          );
         }
       : undefined;
   const canMute = useAtomValue(avalonClient.mute.permissionAtom(state.environmentId));
-  const runMute = useAtomCommand(avalonClient.mute, m(AVALON_CHAT_COPY.muting));
+  const runMute = useAvalonTap(avalonClient.mute, m);
   const muteOf = (row: AvalonChatListRow) =>
     canMute
       ? {
           muted: row.view.muted,
           onToggle: () => {
             avalonRowsMove();
-            void runMute({
-              environmentId: state.environmentId,
-              input: { chatId: row.chat.chatId, muted: !row.view.muted },
-            });
+            const muted = !row.view.muted;
+            void runMute(
+              { environmentId: state.environmentId, input: { chatId: row.chat.chatId, muted } },
+              AVALON_CHATS_MUTE.failed(muted),
+            );
           },
         }
       : undefined;

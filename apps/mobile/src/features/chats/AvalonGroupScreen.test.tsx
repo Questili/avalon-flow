@@ -98,6 +98,7 @@ vi.mock("./components/AvalonWorkStateSymbol", () => ({
   AvalonTaskChatMark: () => null,
 }));
 vi.mock("./state/avalonChatOnly", () => ({ useAvalonIsOwnerLevel: () => state.ownerLevel }));
+vi.mock("./avalonTaps", () => ({ sayAvalonProblem: () => {} }));
 vi.mock("./state/avalonHome", () => ({ avalonListRoute: () => null }));
 vi.mock("./state/avalonChatStack", () => ({ avalonStackWithoutChat: () => null }));
 vi.mock("../../lib/root-stack-reset", () => ({ resetRootStack: () => {} }));

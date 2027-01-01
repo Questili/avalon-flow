@@ -64,6 +64,11 @@ export const toastAvalonDone = (done: string, why: string | null, detail = "") =
   else say({ undo: null }, { title: done, detail: detail === "" ? undefined : detail });
 };
 
+/** Says a press didn't happen, where nothing else on screen does. Pressed again, it is said once. */
+export const toastAvalonProblem = (problem: string) => {
+  toastManager.add({ id: "avalon-problem", type: "error", title: problem });
+};
+
 // The toast stands last on the page and leaves in seconds: the undo key reaches it from anywhere.
 registerCommands({
   "thread.undo": () => {

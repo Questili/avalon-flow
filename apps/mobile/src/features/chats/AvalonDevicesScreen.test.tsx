@@ -201,6 +201,7 @@ vi.mock("./state/avalonChatOnly", () => ({
 }));
 // The minute tick trails the real clock, as it does on a phone between ticks.
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-08T09:00:00Z") }));
+vi.mock("./avalonHaptics", () => ({ avalonHaptics: { error: () => {} } }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({
   tryCopyTextWithHaptic: async () => host.copySucceeds,
 }));

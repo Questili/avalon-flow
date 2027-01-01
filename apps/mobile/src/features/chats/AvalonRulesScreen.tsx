@@ -48,7 +48,6 @@ import { Notice } from "../../components/ui/Notice";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { useNowMinuteMs } from "../../lib/clock";
 import { cn } from "../../lib/cn";
-import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -65,6 +64,7 @@ import { avalonClient } from "./state/avalonClient";
 import { avalonReadDisplay } from "./state/avalonFormLatch";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { useAvalonGate, useAvalonHostAt } from "./state/useAvalonHost";
+import { avalonCopy } from "./avalonTaps";
 
 export type AvalonRulesParams = { readonly environmentId: string; readonly orgId: string };
 
@@ -589,9 +589,7 @@ function AvalonRulesCurrent(props: {
             tone="secondary"
             size="compact"
             label={copied ? AVALON_RULES_COPY.stale.copied : AVALON_RULES_COPY.stale.copy}
-            onPress={() =>
-              void tryCopyTextWithHaptic(props.changed.text, { target: "rules" }).then(setCopied)
-            }
+            onPress={() => void avalonCopy(props.changed.text, "rules").then(setCopied)}
           />
         )}
         <Button

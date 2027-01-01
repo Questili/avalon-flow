@@ -35,7 +35,6 @@ import { ListSection } from "../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../components/ui/ListToggleRow";
 import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
-import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { environmentSession } from "../../../state/session";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -43,6 +42,7 @@ import { avalonClient } from "../state/avalonClient";
 import { AvalonScrollView } from "./AvalonScrollView";
 import { useAvalonSheetTyping } from "./AvalonSheetTyping";
 import { avalonTasksKeySheetView } from "./avalonTasksKeysSheet";
+import { avalonCopy } from "../avalonTaps";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;
@@ -564,7 +564,7 @@ function CopyBlock(props: {
             label={copied ? AVALON_TASKS_KEYS_COPY.copied : AVALON_TASKS_KEYS_COPY.copy}
             accessibilityLabel={`${AVALON_TASKS_KEYS_COPY.copy} ${props.label}`}
             onPress={() => {
-              void tryCopyTextWithHaptic(props.value, { target: props.label }).then((ok) => {
+              void avalonCopy(props.value, props.label).then((ok) => {
                 if (ok) {
                   setCopied(true);
                   props.onCopied?.();
