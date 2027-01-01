@@ -1,13 +1,13 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import { chunkLoadState, handleChunkLoadErrors } from "./chunkReloadGuard";
 import {
   holdRouterReload,
   isReloadOwed,
   reloadWhenAppAnswers,
   takeOwedReload,
-  waitForChunkReloadProbe,
-} from "./chunkReloadGuard.avalon";
+} from "../avalon/avalonFailedReload";
+import { chunkLoadState, handleChunkLoadErrors } from "./chunkReloadGuard";
+import { waitForChunkReloadProbe } from "./chunkReloadGuard.avalon";
 
 function setupPage(href: string | undefined, fetch: typeof globalThis.fetch | undefined) {
   const store = new Map<string, string>();

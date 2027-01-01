@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { isReloadOwed, takeOwedReload } from "../lib/chunkReloadGuard.avalon";
+import { isReloadOwed, takeOwedReload } from "./avalonFailedReload";
 import { avalonBusySince } from "./AvalonUpdatedLine";
 
 /**
