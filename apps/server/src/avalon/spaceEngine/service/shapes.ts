@@ -34,6 +34,7 @@ import { restsOn } from "../world.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
+import { headedBy } from "./headedBy.ts";
 import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
@@ -1529,6 +1530,7 @@ export const factsOf = (
       .filter((wait) => wait.while === undefined || answer(wait.while) === true)
       .map((wait) => keeperOf(wait.who))
       .find((name) => name !== undefined && reads(name));
+  const headed = headedBy(c, kind);
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
@@ -1538,12 +1540,14 @@ export const factsOf = (
     ...(who === undefined ? {} : { who, whoSays: partLabel(kind, who) }),
     ...(late === undefined ? {} : { late }),
     ...(apart.length === 0 ? {} : { lateApart: apart }),
+    ...(headed && reads(headed.number) && reads(headed.for) ? { headed } : {}),
   };
 };
 export const factCells = (facts: AvalonEngineFacts) => [
   ...(facts.level ? [facts.level.left, facts.level.of] : []),
   ...(facts.due === undefined ? [] : [facts.due]),
   ...(facts.who === undefined ? [] : [facts.who]),
+  ...(facts.headed ? [facts.headed.number, facts.headed.for] : []),
 ];
 
 /**

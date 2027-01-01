@@ -3,6 +3,7 @@ import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import { AVALON_ENGINE_SEARCH_MAX } from "@t3tools/client-runtime/avalon/engine/search";
 import {
   avalonGlance,
+  avalonRowName,
   type AvalonLookContext,
   type AvalonRowLook,
   type AvalonTabsLook,
@@ -221,7 +222,7 @@ export function EngineList(props: {
   const boxOf = (row: AvalonRowLook) => (
     <Checkbox
       checked={avalonManyHas(picked, row.id)}
-      aria-label={m(AVALON_MANY_COPY.select(row.title || row.row.title))}
+      aria-label={m(AVALON_MANY_COPY.select(avalonRowName(row)))}
       onCheckedChange={() => choose(avalonManyToggle(picked, row.id))}
       onClick={(event) => event.stopPropagation()}
     />
@@ -236,7 +237,7 @@ export function EngineList(props: {
     const can = row.can.filter((one) => one !== tick && one.id !== "edit");
     return can.length === 0 || host.made === true ? null : (
       <EngineMore
-        title={row.title || row.row.title}
+        title={avalonRowName(row)}
         can={can}
         row={row.row}
         stages={stages}

@@ -1,3 +1,8 @@
+import {
+  avalonGeneratorChange,
+  avalonGeneratorKeyRound,
+  avalonGeneratorView,
+} from "@t3tools/client-runtime/avalon/avalonGeneratorForm";
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { useAtomValue } from "@effect/atom-react";
 import { settleFormSave, startFormSave } from "@t3tools/client-runtime/environment-form";
@@ -31,7 +36,6 @@ import {
   textGeneratorLogo,
   textGeneratorModelRows,
   textGeneratorModelsKey,
-  textGeneratorView,
   toggleTextGeneratorEnvironment,
 } from "@t3tools/client-runtime/text-generators";
 import type { TextGeneratorConfig } from "@t3tools/contracts/settings";
@@ -161,7 +165,7 @@ export function TextGeneratorFormScreen() {
   return current === null ? (
     <SettingsPage>{null}</SettingsPage>
   ) : (
-    <GeneratorForm key={current.id} {...current} />
+    <GeneratorForm key={`${current.id}:${avalonGeneratorKeyRound(current.form)}`} {...current} />
   );
 }
 
@@ -170,13 +174,13 @@ function GeneratorForm({ id, form }: { readonly id: number; readonly form: TextG
   const navigation = useSettingsNavigation();
   const { environments } = useProviderAccounts();
   const { targets, secretSources, problems, asksBaseUrl, needsKey, storedKey, keyNote, generator } =
-    textGeneratorView(form, environments, m);
+    avalonGeneratorView(form, environments, m);
   const { editing } = form;
   const { fixed } = targets;
   const saving = form.choice.saving.size > 0;
   const [scrollTo, setScrollTo] = useState<{ readonly key: string } | null>(null);
   const change = (patch: Partial<TextGeneratorForm>) =>
-    generatorForm.update(id, (latest) => ({ ...latest, ...patch }));
+    generatorForm.update(id, (latest) => avalonGeneratorChange(latest, patch));
   const leave = useEffectEvent(
     () =>
       void generatorForm.leave(id, hasTextGeneratorInput(form) && !targets.complete, () =>
