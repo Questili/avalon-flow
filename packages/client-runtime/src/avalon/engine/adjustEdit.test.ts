@@ -1,6 +1,7 @@
 import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
 import { expect, it } from "vite-plus/test";
 
+import { avalonAdjustCarried } from "./adjustCarry.ts";
 import {
   avalonAddStep,
   avalonAdjustEdits,
@@ -100,4 +101,91 @@ it("says a rule's new number in its message, through every key typed, until that
   expect(typed.numbers[number!.id]).toEqual({ value: "2.7", say: "At most 2.7 m tall." });
   const mine = { ...typed, numbers: { [number!.id]: { value: "2.7", say: "Too tall." } } };
   expect(avalonSetNumber(number!, mine, "3").numbers[number!.id]?.say).toBe("Too tall.");
+});
+
+it("keeps what an owner typed when someone else's version goes live, with what that changed", () => {
+  const was: AvalonEngineAdjustView = {
+    ...view,
+    screens: [
+      {
+        screen: "home",
+        label: "Plants",
+        blocks: [
+          {
+            id: "all",
+            label: "All plants",
+            kind: "plants",
+            mode: "list",
+            shown: ["name", "height"],
+            available: ["name", "height", "soil", "sun"].map((name) => ({ name, label: name })),
+          },
+        ],
+      },
+    ],
+  };
+  const typed = avalonAdjustEdits(was);
+  const mine = typed.kinds.plants!;
+  const edits = {
+    ...typed,
+    name: "Greenhouse",
+    kinds: {
+      plants: {
+        ...mine,
+        one: "Seedling",
+        newStep: "Shelf",
+        stages: mine.stages.map((one) =>
+          one.id === "seed"
+            ? { ...one, label: "Sown" }
+            : one.id === "potted"
+              ? { ...one, label: "In a pot" }
+              : one,
+        ),
+      },
+    },
+    blocks: { "home\0all": { label: "All plants", shown: ["name", "height", "soil"] } },
+  };
+  const now: AvalonEngineAdjustView = {
+    ...was,
+    name: "Garden",
+    version: 2,
+    icon: "truck",
+    kinds: [
+      {
+        ...kind!,
+        many: "All plants",
+        // Potted is gone, and there is a step nobody here has seen.
+        stages: [
+          step("seed", "Seed", 2),
+          step("rooted", "Rooted", 0),
+          step("sold", "Sold", 0, true),
+        ],
+      },
+    ],
+    screens: [
+      {
+        ...was.screens[0]!,
+        blocks: [{ ...was.screens[0]!.blocks[0]!, shown: ["name", "sun"] }],
+      },
+    ],
+  };
+  const carried = avalonAdjustCarried(was, edits, now);
+  expect(avalonAdjustPatch(now, carried.edits)).toEqual({
+    name: "Greenhouse",
+    kinds: [
+      {
+        kind: "plants",
+        one: "Seedling",
+        stages: [
+          { id: "seed", label: "Sown" },
+          { id: "rooted", label: "Rooted" },
+          { label: "Shelf" },
+          { id: "sold", label: "Sold" },
+        ],
+      },
+    ],
+    blocks: [{ screen: "home", block: "all", shown: ["name", "soil", "sun"] }],
+  });
+  expect(carried.edits.icon).toBe("truck");
+  // Both renamed the Space, and what they called the step that is gone can't be kept.
+  expect(carried.moved).toEqual({ theirs: { name: "Garden" }, gone: ["Potted"] });
 });

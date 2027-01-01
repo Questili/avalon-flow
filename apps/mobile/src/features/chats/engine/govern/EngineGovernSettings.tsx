@@ -1,6 +1,9 @@
 import { EngineNewerReady } from "./EngineNewerReady";
 import { AVALON_ENGINE_CHANGE_COPY } from "@t3tools/client-runtime/avalon/engine/changeCopy";
-import { AVALON_ENGINE_MANAGE_COPY } from "@t3tools/client-runtime/avalon/engine/manageCopy";
+import {
+  AVALON_ENGINE_MANAGE_COPY,
+  avalonAdjustMovedSays,
+} from "@t3tools/client-runtime/avalon/engine/manageCopy";
 import { useNavigation } from "@react-navigation/native";
 import { avalonAdjustBlockKey } from "@t3tools/client-runtime/avalon/engine/adjustEdit";
 import {
@@ -9,10 +12,12 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/adjustForm";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import type { AvalonEngineAdjustView } from "@t3tools/contracts/avalonEngineAdjust";
-import { useGT, useMessages } from "gt-react-native";
+import type { AvalonAdjustMoved } from "@t3tools/client-runtime/avalon/engine/adjustCarry";
+import { useGT, useLocale, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useState } from "react";
 import { Keyboard } from "react-native";
 
+import { AppText as Text } from "../../../../components/ui/AppText";
 import { ListRow } from "../../../../components/ui/ListRow";
 import { ListSection } from "../../../../components/ui/ListSection";
 import { Notice } from "../../../../components/ui/Notice";
@@ -30,7 +35,11 @@ import { engineIcon } from "../engineIcon";
 import { EngineGovernBlock, EngineGovernKind } from "./EngineGovernKind";
 import { GovernGap, GovernNotice, GovernPage } from "./EngineGovernParts";
 import { governBlocked } from "./governState";
-import { useAvalonEngineAdjust, useOpenEngineChange } from "./useAvalonEngineGovern";
+import {
+  useAvalonEngineAdjust,
+  useAvalonEngineVersions,
+  useOpenEngineChange,
+} from "./useAvalonEngineGovern";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
 
@@ -67,7 +76,7 @@ export function EngineGovernSettings(props: {
     );
   return (
     <Settings
-      key={view.value.version}
+      key={view.value.space}
       target={target}
       view={view.value}
       online={online}
@@ -101,7 +110,10 @@ function Settings(props: {
   const [reviewing, setReviewing] = useState(false);
   /** When the change just made was saved. */
   const [made, setMade] = useState<number | null>(null);
-  const openMade = useEffectEvent((savedAt: number) => openChange(view.space, savedAt));
+  const openMade = useEffectEvent((savedAt: number) => {
+    setMade(null);
+    openChange(view.space, savedAt);
+  });
   const [topTick, setTopTick] = useState(0);
   useAvalonAskBeforeDiscard(patch !== null);
   const blocked = governBlocked({ online, may, busy });
@@ -160,7 +172,13 @@ function Settings(props: {
         },
       }}
     >
+      <Text textRole="footnote" className="px-2 text-foreground-muted">
+        {m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersOpenSpace(view.name))}
+      </Text>
       <GovernNotice online={online} may={may} problem={problem} onDismiss={adjust.clear} />
+      {form.moved === null ? null : (
+        <Moved target={props.target} view={view} moved={form.moved} onDismiss={form.readMoved} />
+      )}
       {form.unknown === null ? null : (
         <GovernNotice
           online
@@ -172,7 +190,7 @@ function Settings(props: {
       {saved === null || saved.version !== view.version || patch !== null ? null : (
         <Notice
           icon="checkmark.circle"
-          message={[m(AVALON_ENGINE_MANAGE_COPY.updatedRightAway), ...saved.summary].join("\n")}
+          message={[m(AVALON_ENGINE_MANAGE_COPY.updatedForEveryone), ...saved.summary].join("\n")}
           action={{ label: gt`Undo`, onPress: () => void undo(saved), pending: blocked }}
         />
       )}
@@ -220,6 +238,33 @@ function Settings(props: {
         <InTheWay preview={preview} held={held} onClose={() => setReviewing(false)} />
       ) : null}
     </AvalonWorkFrame>
+  );
+}
+
+/** Another version went live while they typed: who did it, and what that did to what they typed. */
+function Moved(props: {
+  readonly target: AvalonWorkTarget;
+  readonly view: AvalonEngineAdjustView;
+  readonly moved: AvalonAdjustMoved;
+  readonly onDismiss: () => void;
+}) {
+  const { view } = props;
+  const m = useMessages();
+  const locale = useLocale();
+  const { versions } = useAvalonEngineVersions(props.target, view.space);
+  const by =
+    versions._tag === "ready"
+      ? versions.value.versions.find((one) => one.version === view.version)?.by.name
+      : undefined;
+  const { title, detail } = avalonAdjustMovedSays(props.moved, by ?? null, locale, m);
+  return (
+    <Notice
+      tone="warning"
+      icon="exclamationmark.triangle"
+      title={title}
+      message={detail}
+      onDismiss={props.onDismiss}
+    />
   );
 }
 

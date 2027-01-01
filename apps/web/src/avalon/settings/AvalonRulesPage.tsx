@@ -242,8 +242,10 @@ function AvalonRulesEditorSection(props: {
           view.replacing !== null ? (
             <span role="alert">{view.replacing.detail}</span>
           ) : view.empty && editing === null ? (
-            AVALON_RULES_COPY.empty
-          ) : undefined
+            `${AVALON_RULES_COPY.scope} ${AVALON_RULES_COPY.empty}`
+          ) : (
+            AVALON_RULES_COPY.scope
+          )
         }
         problem={view.tooLarge ?? view.problem?.text ?? null}
       >

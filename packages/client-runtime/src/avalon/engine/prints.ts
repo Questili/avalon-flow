@@ -41,8 +41,8 @@ export const AVALON_LOOK_COPY = {
     "Your look couldn't be drawn, so this is the plain page. Ask your agent to fix the look.",
   ),
   title: msg("How its pages print"),
-  on: msg("In your own look"),
-  off: msg("Prints plain"),
+  on: msg("In the company's own look, for everyone"),
+  off: msg("Plain, for everyone"),
   usePlain: msg("Use the plain page"),
   bringBack: msg("Bring the look back"),
 } as const;

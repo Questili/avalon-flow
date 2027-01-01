@@ -175,7 +175,10 @@ function Harness(props: {
       <SheetPopup side="right">
         <SheetHeader>
           <SheetTitle className="me-8 wrap-anywhere">Manage Deals</SheetTitle>
-          <SheetDescription>Only owners see this.</SheetDescription>
+          <SheetDescription>
+            Only owners can open this. Changes here are for everyone who uses the Space, not just
+            you.
+          </SheetDescription>
           <ToggleGroup variant="segmented" className="mt-2" value={["settings"]}>
             <Toggle value="people">People</Toggle>
             <Toggle value="settings">Settings</Toggle>
@@ -185,7 +188,7 @@ function Harness(props: {
         </SheetHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 pb-8">
           <EngineAdjustEditor
-            key={view.version}
+            key={view.space}
             view={view}
             online
             may
@@ -276,10 +279,10 @@ describe("EngineAdjustEditor", () => {
     await userEvent.click(page.getByRole("button", { name: "Icon: squares. Change it" }));
     await userEvent.click(page.getByRole("button", { name: "truck", exact: true }));
 
-    await expect.element(page.getByText("Display only: updates now")).toBeVisible();
+    await expect.element(page.getByText("Display only: updates for everyone now")).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
 
-    await expect.element(page.getByText("Updated right away")).toBeVisible();
+    await expect.element(page.getByText("Updated for everyone")).toBeVisible();
     expect(applied[0]).toEqual({ name: "Sales Deals", icon: "truck" });
     await userEvent.click(page.getByRole("button", { name: "Undo" }));
     expect(undone).toBe(true);
@@ -299,6 +302,57 @@ describe("EngineAdjustEditor", () => {
     expect(overflow).toBe(false);
     expect(screen.container).toBeTruthy();
   });
+});
+
+it("keeps an owner's typing when another owner saves the Space, and says so", async () => {
+  const applied: Array<readonly [number, AvalonEngineAdjustPatch]> = [];
+  const editor = (view: AvalonEngineAdjustView, by?: string) => (
+    <EngineAdjustEditor
+      key={view.space}
+      view={view}
+      by={by}
+      online
+      may
+      busy={false}
+      problem={null}
+      lastUndo={null}
+      onClearUndo={() => {}}
+      onUndo={async () => {}}
+      onPreview={async () => ({
+        kind: "looks",
+        summary: [],
+        impact: [],
+        problems: [],
+        canApply: true,
+      })}
+      onApply={async (version, patch) => {
+        applied.push([version, patch]);
+        return true;
+      }}
+    />
+  );
+  await using screen = await render(editor(SAMPLE_VIEW));
+  const name = page.getByRole("textbox", { name: "Space name" });
+  await userEvent.fill(name, "Sales");
+  const [kind] = SAMPLE_VIEW.kinds;
+  await screen.rerender(
+    editor(
+      { ...SAMPLE_VIEW, name: "Orders", version: 2, kinds: [{ ...kind!, one: "Order" }] },
+      "Meera",
+    ),
+  );
+  await expect.element(name).toHaveValue("Sales");
+  await expect
+    .element(page.getByRole("textbox", { name: "One", exact: true }))
+    .toHaveValue("Order");
+  await expect
+    .element(page.getByText("Meera changed this Space while you were editing."))
+    .toBeVisible();
+  await expect.element(page.getByText(/Live now: “Orders”/)).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Save", exact: true }));
+  // Only what this owner typed is sent, over the version they were shown.
+  expect(applied).toEqual([[2, { name: "Sales" }]]);
+  await expect.element(page.getByText(/while you were editing/)).not.toBeInTheDocument();
 });
 
 function Arrival(props: {

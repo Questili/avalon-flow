@@ -80,20 +80,23 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
     const refresh = useAvalonReread(atom);
     const may = useAtomValue(applyCmd.permissionAtom(environmentId));
     const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
+    const [failed, setFailed] = useState<{ readonly say: string; readonly version: number } | null>(
+      null,
+    );
+    const version = view._tag === "ready" ? view.value.version : 0;
 
     const run = async <A>(
       send: () => Promise<AtomCommandResult<A, unknown>>,
     ): Promise<A | null> => {
       setBusy(true);
-      setProblem(null);
+      setFailed(null);
       try {
         const result = await avalonListSend({
           online: () => app.avalonHostConnected(environmentId),
           send,
         });
         if (result.ok) return result.value;
-        setProblem(result.problem);
+        setFailed({ say: result.problem, version });
         return null;
       } finally {
         setBusy(false);
@@ -105,8 +108,9 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
       refresh,
       may,
       busy,
-      problem,
-      clear: () => setProblem(null),
+      /** Why the last try changed nothing, until another version is live. */
+      problem: failed?.version === version ? failed.say : null,
+      clear: () => setFailed(null),
       preview: async (version: number, patch: AvalonEngineAdjustPatch) => {
         const result = await avalonListSend({
           online: () => app.avalonHostConnected(environmentId),
@@ -125,7 +129,8 @@ export function makeAvalonEngineAdjustHooks<R, ER>(
             input: { orgId, space, version, patch },
           }),
         );
-        if (done !== null) refresh();
+        // A refusal can mean that someone else's version is live, which isn't shown here yet.
+        refresh();
         return done;
       },
       undo: async (version: number, backTo: number) => {

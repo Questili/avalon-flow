@@ -421,7 +421,8 @@ kind, stage or choice, or changing a field's type) are refused; a new required f
 at each record's next change.
 
 Every published version is kept, and going back works the same a minute or a month later: tap
-**Undo** right after a change, or **Versions → Go back to version…** any time. It applies at once.
+**Undo** right after a change, or **Versions → Go back to version…** any time. From Versions you first
+see which changes go away or come back for everyone, and whether another change is waiting. Then it applies at once.
 If that version has to be checked again first, it says so and carries on if you leave. No record is
 lost: what people had filled in then is back, and what they wrote or cleared since stays that way.
 If that version has no place for something written since, nothing changes and one line says what

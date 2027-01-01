@@ -267,6 +267,33 @@ export function avalonVersionsLikeLive(
   return new Set(versions.flatMap(({ version }) => (first(version) === like ? [version] : [])));
 }
 
+/** What going back to a version undoes and brings back, newest first, as each version said it then. */
+export function avalonGoingBackSays(
+  versions: ReadonlyArray<Pick<AvalonEngineVersion, "version" | "backTo" | "live" | "says">>,
+  to: number,
+): { readonly undone: ReadonlyArray<string>; readonly redone: ReadonlyArray<string> } {
+  const newest = versions.toSorted((a, b) => b.version - a.version);
+  /** The versions one is made of: a way back holds only what the one it went back to did. */
+  const madeOf = (version: number | undefined) => {
+    const made: Array<(typeof newest)[number]> = [];
+    let next = newest.find((one) => one.version === version);
+    while (next !== undefined) {
+      const { version: at, backTo } = next;
+      if (backTo === undefined) made.push(next);
+      next = newest.find((one) =>
+        backTo === undefined ? one.version < at : one.version === backTo,
+      );
+    }
+    return made;
+  };
+  const live = madeOf(newest.find((one) => one.live)?.version);
+  const target = madeOf(to);
+  const only = (some: typeof live, others: typeof live) => [
+    ...new Set(some.filter((one) => !others.includes(one)).flatMap((one) => one.says)),
+  ];
+  return { undone: only(live, target), redone: only(target, live) };
+}
+
 /** Older notes under the newest ones; a note both reads hold is shown once. */
 export function avalonNotesJoined(
   newest: ReadonlyArray<AvalonEngineNote>,

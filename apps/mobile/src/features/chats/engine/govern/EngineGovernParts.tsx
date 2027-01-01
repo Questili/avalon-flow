@@ -42,10 +42,10 @@ export function GovernPage(props: {
       {props.spaceName === undefined ? null : (
         <Text textRole="footnote" className="px-2 text-foreground-muted">
           {props.spaceName === null
-            ? m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeThis)
+            ? m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersOpenThis)
             : props.own === true
               ? m(AVALON_ENGINE_MAIL_COPY.onlyYouSeeSpace(props.spaceName))
-              : m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersSeeSpace(props.spaceName))}
+              : m(AVALON_ENGINE_MANAGE_COPY.onlyOwnersOpenSpace(props.spaceName))}
         </Text>
       )}
       {props.children(() => setTopTick((count) => count + 1))}

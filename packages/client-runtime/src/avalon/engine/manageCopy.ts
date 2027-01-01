@@ -2,13 +2,14 @@ import type { AvalonEnginePeople } from "@t3tools/contracts/avalonEngine";
 import { type M, msg, part, plural } from "gt-i18n";
 
 import { formatConjunctionList } from "../../listFormat.ts";
+import type { AvalonAdjustMoved } from "./adjustCarry.ts";
 
 /** What the web and the phone say alike here; each renders it with its own `useMessages`. */
 export const AVALON_ENGINE_MANAGE_COPY = {
   newerReplaceAsk: msg("Replace what waits?"),
   newerReplaceDetail: msg("Another change to this Space isn't live yet. This takes its place."),
   newerReplace: msg({ context: "verb, puts this in place of the change that waits" })`Replace`,
-  updatedRightAway: msg("Updated right away"),
+  updatedForEveryone: msg("Updated for everyone"),
   nameAndIcon: msg("Name and icon"),
   fieldAndButtonLabels: msg("Field and button labels"),
   bringItBack: msg("Bring it back"),
@@ -26,7 +27,9 @@ export const AVALON_ENGINE_MANAGE_COPY = {
     "Only owners can open them now. Everyone means the whole team, and whoever joins later.",
   ),
   onlyOwnersForNow: msg("Only owners for now"),
-  onlyOwnersSeeThis: msg("Only owners see this."),
+  onlyOwnersOpenThis: msg(
+    "Only owners can open this. Changes here are for everyone who uses the Space, not just you.",
+  ),
   noAutomations: msg(
     "This Space does nothing by itself. Ask your agent to add something, like telling you when a record is late.",
   ),
@@ -120,7 +123,8 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   offlineReadOnly: msg("You're offline. You can read this, and change it when you're back."),
   deviceReadOnly: msg("This device can only read this."),
   askForAutomation: msg("Ask your agent to add something, like telling you when a record is late."),
-  onlyOwnersSeeSpace: (space: string) => msg`${{ space }}. Only owners see this.`,
+  onlyOwnersOpenSpace: (space: string) =>
+    msg`${{ space }}. Only owners can open this. Changes here are for everyone who uses the Space, not just you.`,
   deviceCantManage: msg("This device can't manage Spaces"),
   archiveDetailAllSpaces: msg(
     "It leaves everyone's Spaces and nobody can open it. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
@@ -129,6 +133,39 @@ export const AVALON_ENGINE_MANAGE_COPY = {
     "It leaves everyone's Spaces, and people with a role lose it until it is back. Its records, versions and roles are kept, and you can bring it back from Archived in All Spaces.",
   ),
 };
+
+const MOVED = {
+  by: (name: string) => msg`${{ name }} changed this Space while you were editing.`,
+  someone: msg("This Space changed while you were editing."),
+  kept: msg("What you typed is kept."),
+  both: (now: string) =>
+    msg`You both changed the same thing. Live now: ${{ now }}. Saving puts yours in its place.`,
+  icon: msg({ context: "in a list of what someone else changed in a Space" })`another icon`,
+  gone: (what: string) => msg`No longer there, so your change to it is gone: ${{ what }}.`,
+};
+/** Over what an owner typed in a Space's settings, when another version went live meanwhile. */
+export function avalonAdjustMovedSays(
+  { theirs, gone }: AvalonAdjustMoved,
+  /** Who put that version live, where it is known. */
+  by: string | null,
+  locale: string,
+  m: M,
+): { readonly title: string; readonly detail: string } {
+  const quoted = (words: string) => m(msg({ context: "words people wrote" })`“${{ words }}”`);
+  const both = [
+    ...new Set(Object.values(theirs).map((now) => (now === null ? m(MOVED.icon) : quoted(now)))),
+  ];
+  return {
+    title: m(by === null ? MOVED.someone : MOVED.by(by)),
+    detail: [
+      m(MOVED.kept),
+      ...(both.length === 0 ? [] : [m(MOVED.both(formatConjunctionList(both, locale, m)))]),
+      ...(gone.length === 0
+        ? []
+        : [m(MOVED.gone(formatConjunctionList(gone.map(quoted), locale, m)))]),
+    ].join(" "),
+  };
+}
 
 /** What is open in a Space once it is paused or archived, or now, and whether anyone is reminded of it. Null when nothing is. */
 export function avalonQuietSays(
