@@ -368,6 +368,10 @@ const historyRow = Schema.Union([
     manual: Schema.optional(Schema.Literal(true)),
     holdReason: Schema.optional(Schema.NullOr(AvalonMailRuleHoldReason)),
     conditionRetired: Schema.optional(Schema.Literal(true)),
+    /** Held at the limit, then the rule was changed so it no longer matches: it won't run. */
+    ruleChanged: Schema.optional(Schema.Literal(true)),
+    /** In a run too long to name every mail: its agent was told how many more, not this one. */
+    countedOnly: Schema.optional(Schema.Literal(true)),
     runOutcome: Schema.optional(
       Schema.NullOr(Schema.Literals(["posted_message", "raised_card", "nothing", "held"])),
     ),

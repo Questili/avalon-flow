@@ -18,7 +18,7 @@ import type { ActionTap } from "../widgets/cardActions.ts";
 import { type CardPlan, type RuleHeldPlan, sealPlans } from "../widgets/cardPlans.ts";
 import { ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { monthlyMailRuleLimit } from "./ruleLimit.ts";
-import { limitHeldMail, releasedMail } from "./ruleLifecycle.ts";
+import { notRunYet, releasedMail, releaseLimitHeld } from "./ruleLifecycle.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 import { yesNo } from "../widgets/choiceCard.ts";
 
@@ -206,8 +206,9 @@ export const runRuleHeld = Effect.fn("AvalonMailRules.runHeldCard")(function* (
     cap: number;
     saidBy: string;
     connectionId: string;
+    matchJson: string;
   }>`SELECT state, month, monthly_cap AS cap, said_by AS "saidBy",
-      connection_id AS "connectionId" FROM avalon_mail_rules
+      connection_id AS "connectionId", match_json AS "matchJson" FROM avalon_mail_rules
     WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId}`;
   // A limit is the company's to raise; held senders are also the rule's own maker's to release.
   const owner = (yield* ruleSetter(orgId, personId))?.owner === true;
@@ -256,21 +257,21 @@ export const runRuleHeld = Effect.fn("AvalonMailRules.runHeldCard")(function* (
     if (reset.length === 0)
       return { title: "Nothing changed", text: "The rule hasn't run this month." };
   } else if (rule.state !== "on") return yield* paused;
-  // Run releases only the mail its card told of; mail held since waits for the next card.
-  const heldMail =
+  const released =
     plan.why === "monthly_limit"
-      ? limitHeldMail(sql, orgId, plan.ruleId)
-      : sql`org_id = ${orgId} AND rule_id = ${plan.ruleId} AND rule_state = 'held_unverified'
-          AND event_id IS NULL`;
-  const released = yield* sql`UPDATE avalon_arrivals SET ${releasedMail(sql)} WHERE ${heldMail}
-      ${plan.heldThrough === null ? sql`` : sql`AND rule_held_at <= ${plan.heldThrough}`}
-    RETURNING arrival_id`;
+      ? yield* releaseLimitHeld({ orgId, ruleId: plan.ruleId, ...rule })
+      : // Run releases only the mail its card told of; mail held since waits for the next card.
+        (yield* sql`UPDATE avalon_arrivals SET ${releasedMail(sql)}
+          WHERE org_id = ${orgId} AND rule_id = ${plan.ruleId} AND rule_state = 'held_unverified'
+            ${plan.heldThrough === null ? sql`` : sql`AND rule_held_at <= ${plan.heldThrough}`}
+            AND ${notRunYet(sql)}
+          RETURNING arrival_id`).length;
   yield* mailRulesMoved(orgId);
-  const held = released.length === 0 ? "" : ` ${mails(released.length)} held runs first.`;
+  const held = released === 0 ? "" : ` ${mails(released)} held runs first.`;
   return plan.why === "sender_failed"
     ? ({
         title: "Running them",
-        text: `${mails(released.length)} ${released.length === 1 ? "runs" : "run"} with the next mail check.`,
+        text: `${mails(released)} ${released === 1 ? "runs" : "run"} with the next mail check.`,
       } satisfies AvalonChoiceOutcome)
     : ({
         title: "Allowed more runs",

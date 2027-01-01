@@ -12,7 +12,10 @@ import { monthlyMailRuleLimit } from "./ruleLimit.ts";
 export const mailRulesMoved = (orgId: AvalonOrgId) =>
   AvalonRefreshObserver.pipe(Effect.flatMap((refresh) => refresh.touch(orgId, "connections")));
 
-/** Each rule's own runs since `since`, as its list shows them: not Run now's, nor ones held unstarted. */
+/**
+ * Each rule's own runs queued since `since`, as its list shows them: not Run now's, nor ones held
+ * unstarted. `fired` counts at the same moment (`recordMailRuleWake`).
+ */
 export const ruleRunsSince = Effect.fn("AvalonMailRules.runsSince")(function* (
   orgId: AvalonOrgId,
   since: number,

@@ -873,7 +873,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
     // Its agent restored, it resumes with that one and asks for no other.
     expect(asSeenBy(MEERA, { ...rule, lead: { name: "Sales" } })).toMatchObject([
       true,
-      { needsLead: false },
+      { needsLead: false, detail: "Paused because Sales was retired. Sales is back now." },
       line,
     ]);
   });
@@ -1056,7 +1056,17 @@ describe("avalonMailRuleHistoryRows: what matched, when, and what happened", () 
     ],
     [{ outcome: "filed" as const, refs: { records: "not a list" } }, "Filed it", "ok"],
     [{ outcome: "nothing" as const }, "Nothing needed doing", "ok"],
-    [{ state: "batched" as const }, "Joined a run with mail from the same 10 minutes", "ok"],
+    [{ state: "batched" as const }, "Joined a run with other mail", "ok"],
+    [
+      { state: "batched" as const, countedOnly: true as const },
+      "In a long run: the agent was told how many, not which",
+      "ok",
+    ],
+    [
+      { state: "held_cap" as const, eventId: null, ruleChanged: true as const },
+      "Held: limit reached, then the rule was changed",
+      "attention",
+    ],
     [{ state: "held_cap" as const, eventId: null }, "Held: limit reached", "attention"],
     [
       { state: "held_unverified" as const, eventId: null },

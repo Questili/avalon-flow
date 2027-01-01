@@ -145,6 +145,7 @@ export const AVALON_MAIL_RULES = {
     mailbox: "Paused because this mailbox was disconnected.",
     agent: (lead: string | null) =>
       `Paused because ${lead ?? "its agent"} was retired. Choose an agent to resume it.`,
+    agentBack: (lead: string) => `Paused because ${lead} was retired. ${lead} is back now.`,
     agentTheirs: (lead: string | null, setter: string) =>
       `Paused because ${lead ?? "its agent"} was retired. Only ${setter || "the person who set it up"} can choose another agent for it.`,
     unknown: "Paused.",
@@ -166,7 +167,7 @@ export const AVALON_MAIL_RULES = {
     task: (key: string | null) => (key === null ? "Made a task" : `Made task ${key}`),
     filed: (key: string | null) => (key === null ? "Filed it" : `Filed ${key}`),
     nothing: "Nothing needed doing",
-    batched: "Joined a run with mail from the same 10 minutes",
+    batched: "Joined a run with other mail",
     held_cap: "Held: limit reached",
     held_unverified: "Held: sender not verified",
     held_paused: "Held: paused",
@@ -184,6 +185,8 @@ export const AVALON_MAIL_RULES = {
     sender_unverified: "Held: sender not verified",
   } satisfies Record<AvalonMailRuleHoldReason, string>,
   heldRetired: "Held: its condition isn't supported anymore",
+  heldRuleChanged: "Held: limit reached, then the rule was changed",
+  countedOnly: "In a long run: the agent was told how many, not which",
   /** What a run did, from what Avalon saw it post. */
   ranAnd: {
     posted_message: "Ran: the agent answered in the rule's chat",
@@ -328,6 +331,8 @@ export const avalonMailRuleResumeLine = (
     : AVALON_MAIL_RULES.resumeRow;
 
 const leadGone = (lead: AvalonMailRuleLead | null) => lead === null || isRetired(lead);
+/** By the host's own word on the rule, so the reason and the button never disagree. */
+const ownLeadGone = (rule: AvalonMailRule) => leadGone(avalonMailRuleLeadOf([], rule));
 
 export interface AvalonMailRuleStateView {
   readonly label: string;
@@ -389,7 +394,7 @@ export function avalonMailRuleState(
   }
   const lead = avalonMailRuleLeadOf(options.leads, rule);
   const theirs = staysTheirs(rule, options.viewer);
-  const needsLead = leadGone(lead) || (!theirs && rule.pausedWhy === "agent");
+  const needsLead = theirs ? ownLeadGone(rule) : leadGone(lead) || rule.pausedWhy === "agent";
   const why = copy.pausedWhy;
   const detail =
     theirs && needsLead
@@ -400,9 +405,11 @@ export function avalonMailRuleState(
           ? why.left(rule.setterName.trim())
           : rule.pausedWhy === "mailbox"
             ? why.mailbox
-            : rule.pausedWhy === "agent" && needsLead
-              ? why.agent(lead?.name ?? null)
-              : why.unknown;
+            : rule.pausedWhy !== "agent"
+              ? why.unknown
+              : needsLead || lead === null
+                ? why.agent(lead?.name ?? null)
+                : why.agentBack(lead.name);
   return { label: copy.states.paused, tone: "quiet", detail, needsLead };
 }
 
@@ -686,8 +693,7 @@ export function avalonMailRuleActions(
   const runnable =
     rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true;
   // Its own lead is gone, and only its setter may move it to another.
-  const setterOnly =
-    staysTheirs(rule, can.viewer?.personId) && leadGone(avalonMailRuleLeadOf([], rule));
+  const setterOnly = staysTheirs(rule, can.viewer?.personId) && ownLeadGone(rule);
   const removed = rule.state === "removed";
   return {
     open: can.ready,
@@ -787,6 +793,8 @@ const recordKey = (refs: unknown): string | null => {
 function happened(entry: Extract<AvalonMailRuleEntry, { kind: "mail" }>): string {
   const copy = AVALON_MAIL_RULES.happened;
   if (entry.conditionRetired === true) return AVALON_MAIL_RULES.heldRetired;
+  if (entry.ruleChanged === true) return AVALON_MAIL_RULES.heldRuleChanged;
+  if (entry.countedOnly === true) return AVALON_MAIL_RULES.countedOnly;
   if (entry.holdReason !== undefined && entry.holdReason !== null)
     return AVALON_MAIL_RULES.heldBecause[entry.holdReason];
   if (entry.state !== "woke") return copy[entry.state];

@@ -61,6 +61,7 @@ import RemovedRuleLimits from "../persistence/migrations/K242_RemovedRuleLimits.
 import * as MailRules from "./AvalonMailRules.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
 import type { ActionTap } from "../widgets/cardActions.ts";
+import * as ArrivalStore from "./ArrivalStore.ts";
 import { askAboutFailedSenders, runRuleHeld } from "./ruleHeldCard.ts";
 import { mailRuleTap } from "./mailRuleTap.ts";
 import { proposeMailRule } from "./proposeMailRule.ts";
@@ -1647,7 +1648,10 @@ const ruleAtLimit = Effect.fn("AvalonMailRulesTest.ruleAtLimit")(function* (
   yield* sql`UPDATE avalon_people SET time_zone = 'UTC', hold_outside_hours = 0`;
   const rule = yield* rules.createFromTap(owners, { ...tap, monthlyCap: 1 });
   const ref = { orgId, ruleId: rule.ruleId };
-  const check = Effect.fn("AvalonMailRulesTest.check")(function* (arrivalId?: string) {
+  const check = Effect.fn("AvalonMailRulesTest.check")(function* (
+    arrivalId?: string,
+    mailKey: string | null = null,
+  ) {
     const now = yield* Clock.currentTimeMillis;
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -1657,7 +1661,7 @@ const ruleAtLimit = Effect.fn("AvalonMailRulesTest.ruleAtLimit")(function* (
             from_address, received_at, noticed_at, class, state, sender_check)
             VALUES ('org', ${arrivalId}, 'mail', ${arrivalId}, 'bill@juniper.example',
               ${now}, ${now}, 'known_biller', 'settled', 'passed')`;
-          yield* claimRuleMail(matches[0]!.rule, arrivalId, null, "match", null);
+          yield* claimRuleMail(matches[0]!.rule, arrivalId, mailKey, "match", null);
         }
         yield* flushRuleMail(matches, now);
       }),
@@ -1674,7 +1678,24 @@ const ruleAtLimit = Effect.fn("AvalonMailRulesTest.ruleAtLimit")(function* (
     Effect.map((rows) => Object.fromEntries(rows.map(({ id, state }) => [id, state]))),
   );
   const listed = rules.list(owners, { orgId }).pipe(Effect.map(({ rules }) => rules[0]!));
-  return { rules, ref, check, finishRuns, states, listed };
+  const allowMore = Effect.gen(function* () {
+    const tapped: ActionTap = {
+      orgId,
+      widget: { widgetId: AvalonWidgetId.make("limit-card") } as unknown as ActionTap["widget"],
+      personId: meera,
+      memberId: undefined,
+      now: yield* Clock.currentTimeMillis,
+    };
+    return yield* runRuleHeld(tapped, {
+      kind: "rule_held_run",
+      ruleId: ref.ruleId,
+      why: "monthly_limit",
+      month: "2026-11",
+      label: "Juniper",
+      heldThrough: null,
+    });
+  });
+  return { allowMore, rules, ref, check, finishRuns, states, listed };
 });
 
 it.effect("mail held at the monthly limit runs once, in one run, when the next month starts", () =>
@@ -1727,34 +1748,17 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const sql = yield* seed();
-      const { rules, ref, check, finishRuns, states, listed } = yield* ruleAtLimit(sql, [
+      const { allowMore, rules, ref, check, finishRuns, states, listed } = yield* ruleAtLimit(sql, [
         "held",
         "run-by-hand",
       ]);
       yield* rules.runNow(owners, ref);
       yield* finishRuns;
-      const allow = Effect.gen(function* () {
-        const tapped: ActionTap = {
-          orgId,
-          widget: { widgetId: AvalonWidgetId.make("limit-card") } as unknown as ActionTap["widget"],
-          personId: meera,
-          memberId: undefined,
-          now: yield* Clock.currentTimeMillis,
-        };
-        return yield* runRuleHeld(tapped, {
-          kind: "rule_held_run",
-          ruleId: ref.ruleId,
-          why: "monthly_limit",
-          month: "2026-11",
-          label: "Juniper",
-          heldThrough: null,
-        });
-      });
       yield* rules.pause(owners, ref);
-      assert.strictEqual((yield* allow.pipe(Effect.flip)).reason, "invalid_state");
+      assert.strictEqual((yield* allowMore.pipe(Effect.flip)).reason, "invalid_state");
       assert.include(yield* states, { held: "held_cap" });
       yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "resume-to-allow" });
-      assert.strictEqual((yield* allow).title, "Allowed more runs");
+      assert.strictEqual((yield* allowMore).title, "Allowed more runs");
       assert.include(yield* listed, { monthlyCap: 1, fired: 1, atLimit: false });
       yield* check();
       assert.deepStrictEqual(yield* states, {
@@ -1768,6 +1772,77 @@ it.effect(
       );
       assert.lengthOf(automatic, 2);
     }).pipe(Effect.scoped, Effect.provide(withChats)),
+);
+
+it.effect.each(["subject words", "instruction"] as const)(
+  "mail held at the limit after an edit of the rule's %s",
+  (edited) =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const { allowMore, rules, ref, check, states } = yield* ruleAtLimit(sql, ["held"]);
+      yield* rules.update(owners, {
+        ...ref,
+        match: edited === "instruction" ? match : { ...match, subjectHas: ["quote request"] },
+        what: "Draft a reply with our price list.",
+      });
+      // Other words are another rule's mail, as for a queued run; a new instruction alone is not.
+      const expected = { first: "woke", held: edited === "instruction" ? "woke" : "held_cap" };
+      assert.strictEqual((yield* allowMore).title, "Allowed more runs");
+      yield* check();
+      assert.deepStrictEqual(yield* states, expected);
+      yield* TestClock.setTime(Date.parse("2026-12-01T00:00:00Z"));
+      yield* check();
+      assert.deepStrictEqual(yield* states, expected);
+      const entry = (yield* rules.history(owners, ref)).entries.find(
+        (one) => one.arrivalId === "held",
+      );
+      assert.strictEqual(
+        entry?.kind === "mail" && entry.ruleChanged === true,
+        edited === "subject words",
+      );
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(rulesWithQueue.pipe(Layer.provideMerge(makeMigratedSqliteLayer()))),
+    ),
+);
+
+it.effect("a second copy of a held mail neither runs again nor stops the rule", () =>
+  Effect.gen(function* () {
+    const sql = yield* seed();
+    const { rules, ref, check, finishRuns, states } = yield* ruleAtLimit(sql, []);
+    yield* check("copy-a", "same-message");
+    yield* check("twin-a", "twins");
+    yield* check("twin-b", "twins");
+    yield* rules.setLimit(owners, { ...ref, monthlyCap: 2 });
+    yield* check("copy-b", "same-message");
+    yield* finishRuns;
+    assert.include(yield* states, { "copy-a": "held_cap", "copy-b": "woke" });
+    yield* TestClock.setTime(Date.parse("2026-12-01T00:00:00Z"));
+    yield* check();
+    yield* check("next", "another-message");
+    yield* check();
+    assert.deepStrictEqual(yield* states, {
+      first: "woke",
+      "copy-a": "held_cap",
+      "twin-a": "woke",
+      "twin-b": "held_cap",
+      "copy-b": "woke",
+      next: "woke",
+    });
+  }).pipe(Effect.scoped, Effect.provide(withChats)),
+);
+
+it.effect("mail held at the limit on the 1st is still there when the next month starts", () =>
+  Effect.gen(function* () {
+    const sql = yield* seed();
+    const { states } = yield* ruleAtLimit(sql, ["held"]);
+    const held = Date.parse("2026-12-01T00:05:00Z");
+    yield* sql`UPDATE avalon_arrivals SET noticed_at = ${held}, rule_held_at = rule_held_at + 1`;
+    yield* ArrivalStore.prune(Date.parse("2027-01-01T00:00:00Z"));
+    assert.deepStrictEqual(yield* states, { held: "held_cap" });
+    yield* ArrivalStore.prune(held + 36 * DAY_MS);
+    assert.deepStrictEqual(yield* states, {});
+  }).pipe(Effect.scoped, Effect.provide(withChats)),
 );
 
 it.effect("a queued mail rule wake drops quietly when edited filters no longer match it", () =>
