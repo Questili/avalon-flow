@@ -21,6 +21,7 @@ import {
   reopenRetiredQuestions,
   retiredQuestionText,
 } from "../questions/openQuestions.ts";
+import { wishAfresh } from "../triggers/mailWish.ts";
 import { scheduleState } from "../triggers/scheduleLive.ts";
 
 /**
@@ -216,7 +217,8 @@ export const restore = Effect.fn("AvalonRetirement.restore")(function* (input: {
         WHERE h.org_id = t.org_id AND h.agent_id = ${agentId} AND h.kind = 'trigger'
           AND h.target_id = t.trigger_id))
     WHERE t.org_id = ${orgId} AND t.enabled = 0 AND t.trigger_id IN (${held} AND kind = 'trigger')`;
-  yield* sql`UPDATE avalon_schedules SET pending_enabled = 1, updated_at = ${now}
+  yield* sql`UPDATE avalon_schedules SET pending_enabled = 1, updated_at = ${now},
+      ${wishAfresh(sql, now)}
     WHERE org_id = ${orgId} AND deleted_at IS NULL AND COALESCE(pending_enabled, 0) = 0
       AND task_id IN (${held} AND kind = 'schedule')`;
   yield* sql`DELETE FROM avalon_retirement_holds WHERE org_id = ${orgId} AND agent_id = ${agentId}`;

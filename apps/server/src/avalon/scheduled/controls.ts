@@ -10,6 +10,7 @@ import type * as SqlClient from "effect/sql/SqlClient";
 
 import { nextScheduledRunAt } from "../../scheduledTasks/Schedule.ts";
 import { iso } from "../dayText.ts";
+import { wishAfresh } from "../triggers/mailWish.ts";
 import { decodeSchedule, personAccess, scheduleRows, type SourceRow } from "./rows.ts";
 import { scheduledId } from "./wait.ts";
 
@@ -58,6 +59,10 @@ export const resumeSchedule = Effect.fn("AvalonScheduled.resumeSchedule")(functi
   if (row.kind === "native" && !row.on)
     yield* sql`UPDATE avalon_schedules SET pending_enabled = 1, updated_at = ${now}
       WHERE org_id = ${orgId} AND schedule_id = ${row.itemId}`;
+  // A wish hears of nothing that came while it was off.
+  if (row.kind === "native")
+    yield* sql`UPDATE avalon_schedules SET ${wishAfresh(sql, now)}
+      WHERE org_id = ${orgId} AND schedule_id = ${row.itemId} AND own_mail_json IS NOT NULL`;
   if (row.kind === "once") {
     yield* sql`UPDATE avalon_trigger_inbox SET retry_at = NULL WHERE org_id = ${orgId}
       AND consumed_at IS NULL AND retry_at = 9007199254740991

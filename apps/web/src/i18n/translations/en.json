@@ -2749,6 +2749,7 @@
   "ab1925265e8f195c": "Minutes",
   "1f3c5326013a2ef9": "Hours",
   "fa0ad46087381b40": "Days",
+  "eba87a0b277a5195": "To change its days or hours, tell the agent in chat.",
   "f6d726d56ccfbc87": "Custom snooze",
   "0b2f3c24621a97aa": "Choose when snoozed threads return to your inbox.",
   "698572b38331f588": "Date and time",
@@ -13239,26 +13240,8 @@
   "f0c2a92012694eac": ["Disconnect ", ["name"], "'s mailbox?"],
   "a6ac762b54fe2ac3": ["Disconnect ", ["name"], "'s mailbox, ", ["address"], "?"],
   "0a3f38f870730718": "Avalon Flow will stop reading and sending mail with this mailbox. Only they can connect it again.",
-  "046386820da5b477": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Your agents read it only when working for you and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread.",
-        "other": "Your agents read these only when working for you and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread."
-      }
-    ]
-  ],
-  "e84d3f60219d5b47": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agents read it only in your direct chats with them and tell you about its mail only when you ask. If someone else needs something from it, Allow once shares one search or thread. Only you can send, and owners see its address, never your mail.",
-        "other": "Agents read these only in your direct chats with them and tell you about their mail only when you ask. If someone else needs something from them, Allow once shares one search or thread. Only you can send, and owners see their addresses, never your mail."
-      }
-    ]
-  ],
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Your agents read it only when working for you, and only you can send from it.", "other": "Your agents read these only when working for you, and only you can send from them." }]],
+  "80ae367a50518419": [["count", "plural", { "=1": "Agents read it only in your direct chats with them. Only you can send, and owners see its address, never your mail.", "other": "Agents read these only in your direct chats with them. Only you can send, and owners see their addresses, never your mail." }]],
   "ca518b6e905ce82e": [["address"], " needs signing in again"],
   "8123d0f54fcb08ee": "Agents can't use this company mail until you sign in again.",
   "cf7b3fa8bfdcd601": [["count"], " company mail accounts need signing in again"],
@@ -13729,6 +13712,8 @@
   "56eb21062dc791fd": "Give it a title.",
   "a3bf3383fd174587": "Say what it should say or do.",
   "2b028c697b0e7858": "Once",
+  "00d69ecd829f51ff": "When new mail comes",
+  "e0fa242cb103ac44": "When new mail comes, checked hourly",
   "83f808a370c0b37f": "No due time",
   "6c3ce51b21ec084c": "Not while paused",
   "3ac8c1468b5f5ce9": "This host's Avalon Flow is older than Scheduled. Update it to see what's set.",
@@ -14291,6 +14276,15 @@
   "2964c187d48cd6e9": "Couldn't copy the details. Let this app use the clipboard, then copy them again.",
   "236089fd38075728": "This rule can't run",
   "c36edd4ab93edc3a": "Edit this rule to choose another condition, or remove it.",
+  "a557cb3327f20a26": "Avalon Flow can watch your mail",
+  "7b38241eddd13d30": "Tell an agent what you want to hear about, and it tells you from then on. For example: “Tell me when the bank writes.”",
+  "444c45612268a4a1": "Tell an agent",
+  "058699ce7ebcada2": "Keep an eye on my mail and tell me about",
+  "0e60f43d8f4590c8": "Avalon Flow watches your mail",
+  "059a71071a649a4f": ["You asked to hear about: ", ["what"]],
+  "1e907f351a5491cd": "Watching your mail is paused",
+  "3f908ad949330332": "Start it again in Scheduled.",
+  "5666423f3a555d57": "Open Scheduled",
   "e74bb16207ac0d9b": [["typed"], " could be: ", ["names"], ". Use the full name."],
   "a2b3b07fee6894bf": "Agents can use this account for your whole team, even when no one is online. Choose an account that allows both.",
   "1551d30392707c7d": "Send to chat",

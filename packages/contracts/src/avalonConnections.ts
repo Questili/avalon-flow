@@ -298,6 +298,8 @@ export const AvalonMyMailbox = Schema.Struct({
   services: Schema.Array(
     Schema.Struct({ service: AvalonConnectionPreset, label: Schema.String, ready: Schema.Boolean }),
   ),
+  /** An agent can be told which new mail in them to speak of; absent from servers before it. */
+  hearsNewMail: Schema.optional(Schema.Boolean),
   /** Where a service sends the browser back after sign-in. */
   signInAddress: Schema.String,
   /** Their own connections, oldest first; absent from servers before them. */

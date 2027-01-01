@@ -2,14 +2,15 @@ import type { AvalonOrgId, AvalonWakeupId } from "@t3tools/contracts/avalonChat"
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
-/** An event a schedule raised: a check-in (anyone's) or a scheduled run. */
+/** An event a schedule raised: a check-in (anyone's) or a scheduled run, not one mail started. */
 export const scheduledEvent = (event: {
   readonly _tag: string;
   readonly checkIn?: unknown;
   readonly subject?: { readonly type: string };
+  readonly mail?: unknown;
 }) =>
   (event._tag === "pulse" && event.checkIn != null) ||
-  (event._tag === "deferral.due" && event.subject?.type === "scheduled_task");
+  (event._tag === "deferral.due" && event.subject?.type === "scheduled_task" && event.mail == null);
 
 /**
  * Whether a turn is told to post its result as a page (`SCHEDULED_PAGE_RULE` in its header) and so
@@ -38,14 +39,17 @@ export const scheduledWake = Effect.fn("AvalonBriefPage.scheduledWake")(function
     _tag: string;
     checkIn: string | null;
     subjectType: string | null;
+    mail: string | null;
   }>`SELECT tag AS "_tag", json_extract(json, '$.checkIn') AS "checkIn",
-      json_extract(json, '$.subject.type') AS "subjectType"
+      json_extract(json, '$.subject.type') AS "subjectType",
+      json_extract(json, '$.mail') AS mail
     FROM avalon_events WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId} ORDER BY event_id`;
   return toldToPostPage(
     lane,
     events.map((event) => ({
       _tag: event._tag,
       checkIn: event.checkIn,
+      mail: event.mail,
       ...(event.subjectType === null ? {} : { subject: { type: event.subjectType } }),
     })),
   );

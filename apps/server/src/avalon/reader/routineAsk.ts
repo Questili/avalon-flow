@@ -1,4 +1,5 @@
 import { avalonRouteModel } from "@t3tools/contracts/avalonModelRouting";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,6 +39,8 @@ export class RoutineModel extends Context.Service<
       SmallModelUnavailable | SmallModelUnparsable,
       S["DecodingServices"]
     >;
+    /** Whether a signed-in AI account can answer; true where that can't be told. */
+    readonly ready: Effect.Effect<boolean>;
     readonly attach: (models: HostModels) => Effect.Effect<void, never, Scope.Scope>;
   }
 >()("t3/avalon/reader/routineAsk/RoutineModel") {}
@@ -45,26 +48,28 @@ export class RoutineModel extends Context.Service<
 const make = Effect.gen(function* () {
   let models: HostModels | undefined;
   const devServer = yield* isDevServer;
-  const selectionFrom = Effect.fnUntraced(function* ({ registry, settings }: HostModels) {
+  const routeFrom = Effect.fnUntraced(function* ({ registry, settings }: HostModels) {
     const host = yield* settings.getSettings;
     const providers = yield* registry.getProviders;
-    return avalonRouteModel({
+    const problemOf = (candidate: ModelSelection) => {
+      const listed = providers.find(({ instanceId }) => instanceId === candidate.instanceId);
+      return (
+        leadModelProblem(host, providers, candidate, devServer) ??
+        (listed?.auth.status === "unauthenticated"
+          ? `${listed.displayName ?? listed.instanceId} is signed out.`
+          : undefined)
+      );
+    };
+    const { model } = avalonRouteModel({
       lane: "triage",
       flagship: host.textGenerationModelSelection,
       routineSetting: host.avalonBackgroundModelSelection,
       driverOf: (candidate) => driverOf(host, candidate),
       otherProviders: host.avalonNonClaudeAgents,
       devServer,
-      problemOf: (candidate) => {
-        const listed = providers.find(({ instanceId }) => instanceId === candidate.instanceId);
-        return (
-          leadModelProblem(host, providers, candidate, devServer) ??
-          (listed?.auth.status === "unauthenticated"
-            ? `${listed.displayName ?? listed.instanceId} is signed out.`
-            : undefined)
-        );
-      },
-    }).model;
+      problemOf,
+    });
+    return { model, problem: problemOf(model) };
   });
   return RoutineModel.of({
     ask: Effect.fnUntraced(function* (input) {
@@ -77,8 +82,19 @@ const make = Effect.gen(function* () {
         Effect.provideService(TextGeneration.TextGeneration, models.generation),
         Effect.provideService(FileSystem.FileSystem, models.fs),
       );
-      return yield* ask({ ...input, modelSelection: selectionFrom(models) });
+      return yield* ask({
+        ...input,
+        modelSelection: Effect.map(routeFrom(models), ({ model }) => model),
+      });
     }),
+    ready: Effect.suspend(() =>
+      models?.generation.generateStructuredText === undefined
+        ? Effect.succeed(false)
+        : routeFrom(models).pipe(
+            Effect.map(({ problem }) => problem === undefined),
+            Effect.orElseSucceed(() => true),
+          ),
+    ),
     attach: Effect.fn("RoutineModel.attach")((given: HostModels) =>
       Effect.acquireRelease(
         Effect.sync(() => {
