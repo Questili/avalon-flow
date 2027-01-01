@@ -24,7 +24,7 @@ import { AvalonListPickRow } from "../components/AvalonListPickRow";
 import { AvalonStatusChip } from "../components/AvalonStatusChip";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileRow";
-import { engineFieldOpenPlan, engineWholeNumbers } from "./enginePage";
+import { engineFieldOpenPlan } from "./enginePage";
 
 const mapUrl = (query: string) =>
   `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${query}`;
@@ -216,7 +216,7 @@ export function EngineHead(props: {
             )}
             {number === null ? null : (
               <Text selectable textRole="footnote" className="tabular-nums text-foreground-muted">
-                {engineWholeNumbers(number)}
+                {number}
               </Text>
             )}
             {holder === null ? null : (

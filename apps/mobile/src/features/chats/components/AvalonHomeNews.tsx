@@ -89,12 +89,12 @@ function AvalonNewsRow(props: {
   };
   return to === undefined ? (
     <View accessible className="bg-grouped-card">
-      <ListRowLayout {...row} />
+      <ListRowLayout {...row} description={line} />
     </View>
   ) : (
     <ListRow
       {...row}
-      {...(item.space === undefined ? {} : { spokenDescription: `${item.space}, ${line}` })}
+      spokenDescription={item.space === undefined ? line : `${item.space}, ${line}`}
       onPress={() => onOpen(to)}
     />
   );

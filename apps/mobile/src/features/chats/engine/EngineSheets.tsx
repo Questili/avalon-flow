@@ -146,7 +146,9 @@ export function EngineMovesSheet(props: {
     <Sheet title={props.row.title || props.row.row.title} onClose={props.onClose}>
       <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
         {props.row.number === null ? null : (
-          <Text className="px-4 text-foreground-muted">{engineWholeNumbers(props.row.number)}</Text>
+          <Text accessibilityLabel={props.row.number} className="px-4 text-foreground-muted">
+            {engineWholeNumbers(props.row.number)}
+          </Text>
         )}
         {section(
           moves.filter((move) => !ends(move)),

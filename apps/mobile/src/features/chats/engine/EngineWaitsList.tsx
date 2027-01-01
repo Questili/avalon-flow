@@ -134,6 +134,7 @@ export function EngineWaitsList(props: {
               }
               label={avalonSpaceWaitName(row.item).title}
               description={engineWholeNumbers(avalonSpaceWaitDetail(row.item, look))}
+              spokenDescription={avalonSpaceWaitDetail(row.item, look)}
               {...(row.item.amount === undefined
                 ? {}
                 : { detail: avalonMoneyText(row.item.amount) })}
