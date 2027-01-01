@@ -12,6 +12,20 @@ import { monthlyMailRuleLimit } from "./ruleLimit.ts";
 export const mailRulesMoved = (orgId: AvalonOrgId) =>
   AvalonRefreshObserver.pipe(Effect.flatMap((refresh) => refresh.touch(orgId, "connections")));
 
+/** Each rule's own runs since `since`, as its list shows them: not Run now's, nor ones held unstarted. */
+export const ruleRunsSince = Effect.fn("AvalonMailRules.runsSince")(function* (
+  orgId: AvalonOrgId,
+  since: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<{ ruleId: string; runs: number }>`SELECT r.rule_id AS "ruleId",
+      COUNT(*) AS runs FROM avalon_mail_rule_runs r
+    JOIN avalon_events e ON e.org_id = r.org_id AND e.event_id = r.event_id
+    WHERE r.org_id = ${orgId} AND r.state = 'woke' AND r.manual = 0 AND r.outcome IS NOT 'held'
+      AND e.received_at >= ${since} GROUP BY r.rule_id`;
+  return new Map(rows.map(({ ruleId, runs }) => [ruleId, runs]));
+});
+
 export const linkRuleWake = Effect.fn("AvalonMailRules.linkWake")(function* (
   orgId: AvalonOrgId,
   eventIds: ReadonlyArray<string>,

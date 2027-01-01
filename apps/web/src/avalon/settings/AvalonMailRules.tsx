@@ -10,6 +10,7 @@ import {
   avalonMailRuleLimitDraft,
   avalonMailRulePageView,
   avalonMailRulePreviewView,
+  avalonMailRuleResumeLine,
   avalonMailRuleRowNote,
   avalonMailRuleRowView,
   avalonMailRuleRunNowAnswer,
@@ -699,6 +700,7 @@ export function AvalonMailRulePage(
     now,
     limitsOn,
     resolve: m,
+    viewer: can.viewer?.personId,
   });
   const closeLimit = () => {
     refocusChange.current = true;
@@ -897,7 +899,7 @@ export function AvalonMailRulePage(
           {actions.resume ? (
             <AvalonSettingsRow
               wrap
-              title={COPY.resumeRow}
+              title={avalonMailRuleResumeLine(rule, can.viewer?.personId)}
               control={
                 <Button
                   size="sm"

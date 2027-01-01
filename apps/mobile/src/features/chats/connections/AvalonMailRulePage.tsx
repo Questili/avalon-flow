@@ -192,6 +192,7 @@ function RulePage(props: {
     now,
     limitsOn,
     resolve: m,
+    viewer: can.viewer?.personId,
   });
   const active = leads.filter((lead) => lead.retired === undefined);
   const mustChoose = view.state.needsLead;

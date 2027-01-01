@@ -322,14 +322,14 @@ describe("a mail rule's page on the phone", () => {
     expect(buttons(container)).not.toContain("Pause");
   });
 
-  it("hides Resume, Preview and Run now while the mailbox is unavailable and restores them on resume even after a limit change", async () => {
+  it("a paused rule offers no Run now, and hides Resume and Preview only while its mailbox is unavailable, even after a limit change", async () => {
     const container = await render(true, true);
     await tap(container, "Change limit");
     await act(async () => state.onPromptConfirm?.("40"));
     await container.redraw();
     expect(buttons(container)).toContain("Resume");
     expect(buttons(container)).toContain("Preview");
-    expect(buttons(container)).toContain("Run now");
+    expect(buttons(container)).not.toContain("Run now");
 
     state.mailboxUnavailable = true;
     await container.redraw();
@@ -343,6 +343,6 @@ describe("a mail rule's page on the phone", () => {
     await container.redraw();
     expect(buttons(container)).toContain("Resume");
     expect(buttons(container)).toContain("Preview");
-    expect(buttons(container)).toContain("Run now");
+    expect(buttons(container)).not.toContain("Run now");
   });
 });

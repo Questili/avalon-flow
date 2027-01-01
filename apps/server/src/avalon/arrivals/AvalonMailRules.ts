@@ -47,7 +47,8 @@ import { requireOwnerZone } from "../work/recordRows.ts";
 import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, stopQueuedRuleMail } from "./ruleLifecycle.ts";
-import { monthlyMailRuleLimit } from "./ruleLimit.ts";
+import { mailRuleMonthStart, monthlyMailRuleLimit } from "./ruleLimit.ts";
+import { ruleRunsSince } from "./ruleRunStore.ts";
 import { companyRuleMailboxReady, ruleMaker, ruleSetter } from "./ruleAccess.ts";
 import { recordManualRuleMail, wakeRuleMail, type WakeMail } from "./ruleWake.ts";
 import {
@@ -150,6 +151,7 @@ type RuleRow = Omit<
   | "atLimit"
   | "month"
   | "setterDemoted"
+  | "setterReads"
   | "editorDemoted"
   | "lastRanAt"
   | "lead"
@@ -157,6 +159,7 @@ type RuleRow = Omit<
   | "mailboxUnavailable"
 > & {
   readonly demoted: 0 | 1;
+  readonly setterReads: 0 | 1;
   readonly editorDemoted: 0 | 1;
   readonly mailboxLabel: string | null;
   readonly mailboxUnavailable: 0 | 1;
@@ -220,6 +223,9 @@ const make = Effect.gen(function* () {
     CASE WHEN p.person_id IS NOT NULL AND p.removed_at IS NULL AND NOT ${sql.literal(
       holdsSql("p.org_id", "p.person_id", "mailbox", "r.connection_id"),
     )} THEN 1 ELSE 0 END AS demoted,
+    CASE WHEN p.person_id IS NOT NULL AND p.removed_at IS NULL AND ${sql.literal(
+      holdsSql("p.org_id", "p.person_id", "mailbox", "r.connection_id"),
+    )} THEN 1 ELSE 0 END AS "setterReads",
     CASE WHEN e.person_id IS NOT NULL AND e.removed_at IS NULL AND NOT ${sql.literal(
       holdsSql("e.org_id", "e.person_id", "mailbox", "r.connection_id"),
     )} THEN 1 ELSE 0 END AS "editorDemoted",
@@ -261,7 +267,7 @@ const make = Effect.gen(function* () {
     mailRuleContentHash(row.matchJson, row.what) === row.contentHash
       ? Option.getOrUndefined(decodeMatch(row.matchJson))
       : undefined;
-  const toView = (row: RuleRow, at: number, zone: string, limited: boolean) => {
+  const toView = (row: RuleRow, at: number, zone: string, limited: boolean, runs: number) => {
     const period = monthlyMailRuleLimit(row, at, zone);
     const match = checkedMatch(row) ?? null;
     const {
@@ -270,6 +276,7 @@ const make = Effect.gen(function* () {
       sourceEvent: _sourceEvent,
       activation: _activation,
       demoted,
+      setterReads,
       editorDemoted,
       lastStartedAt,
       leadName,
@@ -282,6 +289,7 @@ const make = Effect.gen(function* () {
       ...view,
       // The wake's own check (`ruleMaker`): on the team, no longer reading the mailbox.
       ...(demoted === 1 ? { setterDemoted: true as const } : {}),
+      ...(setterReads === 1 ? { setterReads: true as const } : {}),
       ...(editorDemoted === 1 ? { editorDemoted: true as const } : {}),
       ...(lastStartedAt === null ? {} : { lastRanAt: iso(lastStartedAt) }),
       ...(mailboxLabel === null ? {} : { mailboxLabel }),
@@ -292,16 +300,24 @@ const make = Effect.gen(function* () {
       match,
       wordingChanged: match === null,
       ...period,
+      // "Allow more runs" starts the limit's own count again; the month's runs still happened.
+      fired: Math.max(period.fired, runs),
       atLimit: limited && period.atLimit,
     } satisfies AvalonMailRule;
   };
+  const views = Effect.fn("AvalonMailRules.views")(function* (
+    orgId: AvalonOrgId,
+    rows: ReadonlyArray<RuleRow>,
+  ) {
+    const now = yield* Clock.currentTimeMillis;
+    const zone = yield* zoneFor(orgId);
+    const limited = yield* agentWorkLimits;
+    const runs = yield* ruleRunsSince(orgId, mailRuleMonthStart(now, zone));
+    return rows.map((row) => toView(row, now, zone, limited, runs.get(row.ruleId) ?? 0));
+  });
   const view = Effect.fn("AvalonMailRules.read")(function* (input: AvalonMailRuleRef) {
-    return toView(
-      yield* one(input),
-      yield* Clock.currentTimeMillis,
-      yield* zoneFor(input.orgId),
-      yield* agentWorkLimits,
-    );
+    const [rule] = yield* views(input.orgId, [yield* one(input)]);
+    return rule!;
   });
   const transaction = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
     settle(sql.withTransaction(effect));
@@ -511,10 +527,7 @@ const make = Effect.gen(function* () {
       yield* sql<RuleRow>`${rules} WHERE r.org_id = ${orgId} AND ${recentRemoval} ${whose}
       ${connectionId === undefined ? sql`` : sql`AND r.connection_id = ${connectionId}`}
       ORDER BY r.created_at, r.rule_id`;
-    const now = yield* Clock.currentTimeMillis;
-    const zone = yield* zoneFor(orgId);
-    const limited = yield* agentWorkLimits;
-    return { rules: rows.map((row) => toView(row, now, zone, limited)), limitsOn: limited };
+    return { rules: yield* views(orgId, rows), limitsOn: yield* agentWorkLimits };
   }, transaction);
   const history = Effect.fn("AvalonMailRules.history")(function* (
     people: People,
@@ -644,16 +657,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         yield* owner(people, orgId);
         const snapshot = "ruleId" in input ? yield* one(input) : undefined;
-        const rule =
-          snapshot === undefined
-            ? input
-            : toView(
-                snapshot,
-                yield* Clock.currentTimeMillis,
-                yield* zoneFor(orgId),
-                yield* agentWorkLimits,
-              );
-        if (!("match" in rule)) return yield* notFound;
+        const rule = snapshot === undefined ? input : (yield* views(orgId, [snapshot]))[0];
+        if (rule === undefined || !("match" in rule)) return yield* notFound;
         if (snapshot?.state === "removed") return yield* notFound;
         if (rule.match === null) return yield* changed;
         const problem = mailRuleMatchProblem(rule.match);

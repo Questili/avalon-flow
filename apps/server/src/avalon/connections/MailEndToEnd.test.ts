@@ -2539,12 +2539,12 @@ it.effect("a member hears once that their own mailbox signed out, and nobody els
 );
 
 it.effect.each([true, false])(
-  "the cap holds the next arrivals only when work limits are on, tells once, and resets on the company's first (enabled = %s)",
+  "the cap holds the next arrivals only when work limits are on, tells once, and runs them together on the company's first (enabled = %s)",
   (limited) =>
     setUpWithGate(served, (fake) =>
       Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
-        const before = Date.parse("2026-11-30T18:00:00Z");
+        const before = Date.parse("2026-11-30T17:50:00Z");
         yield* TestClock.setTime(before);
         yield* setRuleClock("Asia/Kolkata", '{"from":"01:00","to":"02:00"}');
         const mailbox = yield* connect(fake, "google", ACCOUNTS);
@@ -2594,18 +2594,28 @@ it.effect.each([true, false])(
             card?.question,
             "Any mail to this mailbox: this mail rule on accounts@invented-co.example reached its limit of 1 run and is held until Tuesday, 1 December. Matched mail stays in the rule’s history in Settings → Connections. Allow more runs this month?",
           );
-          // Tapped once the company's month (Kolkata) has turned: nothing to allow, nothing released.
+          // The company's month (Kolkata) turns: held mail runs, all of it in one run.
+          yield* TestClock.adjust("10 minutes");
+          assert.include(yield* readTouches(readMail(mailbox)), "connections");
+          const ran = ["woke", "woke", "batched"];
+          assert.deepStrictEqual(
+            (yield* storedRuleMail).map((row) => row.state),
+            ran,
+          );
+          // Tapped only now, the card has nothing to allow.
           yield* tapFirstAnswer(card!);
           assert.deepStrictEqual(
             yield* sql`SELECT json_extract(state_json, '$.outcome.title') AS title
               FROM avalon_widgets WHERE widget_id = ${card!.widgetId}`,
             [{ title: "That month has ended" }],
           );
+          yield* readMail(mailbox);
           assert.deepStrictEqual(
             (yield* storedRuleMail).map((row) => row.state),
-            ["woke", "held_cap", "held_cap"],
+            ran,
           );
         } else {
+          yield* TestClock.adjust("10 minutes");
           assert.lengthOf(
             (yield* storedRuleEvents).filter(
               ({ event }) => event._tag === "pulse" && event.rule !== undefined,
@@ -2633,7 +2643,8 @@ it.effect.each([true, false])(
           limited ? 2 : 4,
         );
         assert.deepStrictEqual(yield* sql`SELECT month, fired, cap_told FROM avalon_mail_rules`, [
-          { month: "2026-12", fired: 1, cap_told: null },
+          // That one run was December's only one, so the next mail waits for January.
+          { month: "2026-12", fired: 1, cap_told: limited ? "2026-12" : null },
         ]);
       }).pipe(withWorkLimitsForTest(limited)),
     ),

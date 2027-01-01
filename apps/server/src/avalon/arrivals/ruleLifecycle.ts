@@ -28,6 +28,17 @@ export const holdRuleMail = Effect.fn("AvalonMailRules.holdMail")(function* (
     rule_held_at = ${at} WHERE ${pendingRuleMail(sql, orgId, ruleIds)}`;
 });
 
+/** Mail held at its rule's monthly limit that no run has taken: Run now leaves a mail it ran held. */
+export const limitHeldMail = (sql: SqlClient.SqlClient, orgId: AvalonOrgId, ruleId: string) =>
+  sql`org_id = ${orgId} AND rule_id = ${ruleId} AND rule_state = 'held_cap' AND event_id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM avalon_mail_rule_runs run WHERE run.org_id = avalon_arrivals.org_id
+      AND run.arrival_id = avalon_arrivals.arrival_id AND run.rule_id = avalon_arrivals.rule_id
+      AND run.outcome IS NOT 'held')`;
+
+/** Batched mail joins the rule's next run, all of it in one (`ruleWake.ts` flush). */
+export const releasedMail = (sql: SqlClient.SqlClient) =>
+  sql`rule_state = 'batched', rule_hold_reason = NULL, rule_held_at = NULL`;
+
 export const holdUnstartedRuleEvents = Effect.fn("AvalonMailRules.holdUnstartedEvents")(function* (
   orgId: AvalonOrgId,
   eventIds: ReadonlyArray<string>,

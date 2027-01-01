@@ -46,6 +46,7 @@ import {
   avalonMailRuleState,
   avalonMailRuleWhatShort,
   avalonMailRuleList,
+  avalonMailRuleResumeLine,
   avalonMailRuleRowNote,
   avalonMailRuleSwitch,
 } from "./avalonMailRules.ts";
@@ -625,7 +626,7 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
         resume: true,
         remove: true,
         open: true,
-        runNow: true,
+        runNow: false,
         preview: true,
         history: true,
         setLimit: true,
@@ -837,7 +838,58 @@ describe("mail rule permissions: owner level sees and acts, a teammate sees noth
     // An older host omits mailboxUnavailable; buttons stay available.
     expect(
       avalonMailRuleActions(makeRule({ state: "paused", pausedWhy: "person" }), granted),
-    ).toMatchObject({ resume: true, preview: true, runNow: true });
+    ).toMatchObject({ resume: true, preview: true });
+  });
+
+  it("offers an owner no Resume that the host refuses: a teammate's rule whose agent is retired", () => {
+    const takenBack = makeRule({
+      state: "paused",
+      pausedWhy: "agent",
+      lead: { name: "Sales", retired: true },
+    });
+    const rule = { ...takenBack, setterReads: true } as const;
+    const asSeenBy = (personId: AvalonPersonId, shown: AvalonMailRule = rule) => {
+      const can = avalonMailRulePermissions({
+        list: "granted",
+        ...all,
+        viewer: { access: "owner", handovers: [], personId },
+      });
+      return [
+        avalonMailRuleActions(shown, can).resume,
+        avalonMailRuleState(shown, { leads: [], viewer: personId }),
+        avalonMailRuleResumeLine(shown, personId),
+      ] as const;
+    };
+    const [resume, state, line] = asSeenBy(MEERA);
+    expect(resume).toBe(false);
+    expect(state.detail).toBe(
+      "Paused because Sales was retired. Only Rhea can choose another agent for it.",
+    );
+    expect(line).toBe("Turns it on again. It keeps running for Rhea.");
+    expect(asSeenBy(RHEA)[0]).toBe(true);
+    expect(asSeenBy(RHEA)[1].detail).toContain("Choose an agent to resume it.");
+    // Once its setter can't read the mailbox, whoever resumes it takes it over.
+    expect(asSeenBy(MEERA, takenBack)[0]).toBe(true);
+    // Its agent restored, it resumes with that one and asks for no other.
+    expect(asSeenBy(MEERA, { ...rule, lead: { name: "Sales" } })).toMatchObject([
+      true,
+      { needsLead: false },
+      line,
+    ]);
+  });
+
+  it("says a count past the limit as one, not as more runs than it allows", () => {
+    const words = { leads: LEADS, now: NOW, words: WORDS };
+    const over = makeRule({ monthlyCap: 1, fired: 2 });
+    expect(avalonMailRuleRowView(over, words).counts).toContain(
+      "2 this month, past its limit of 1",
+    );
+    expect(
+      avalonMailRulePageView(over, { ...words, mailbox: "accounts@invented.example" }).facts,
+    ).toContainEqual({
+      label: "Monthly limit",
+      value: "Runs at most once a month · 2 this month, past its limit",
+    });
   });
 });
 

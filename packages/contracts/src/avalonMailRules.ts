@@ -303,6 +303,11 @@ export const AvalonMailRule = Schema.Struct({
    * match is held `setter_demoted`) until they can again, or someone at owner level resumes it.
    */
   setterDemoted: Schema.optionalKey(Schema.Literal(true)),
+  /**
+   * Its setter is on the team and reads its mailbox: whoever resumes it, it stays theirs, and only
+   * they can move it to another lead. Absent from an older host.
+   */
+  setterReads: Schema.optionalKey(Schema.Literal(true)),
   /** As `setterDemoted`, for the person who last changed its words (`setter_demoted` too). */
   editorDemoted: Schema.optionalKey(Schema.Literal(true)),
   /** Its mailbox's address while connected, for a reader who can't list connections. */

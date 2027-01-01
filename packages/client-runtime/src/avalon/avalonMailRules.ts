@@ -113,9 +113,11 @@ export const AVALON_MAIL_RULES = {
   retired: (name: string) => `${name} (retired)`,
   capLine: (cap: number) =>
     cap === 1 ? "Runs at most once a month" : `Runs at most ${cap} times a month`,
+  /** Past its limit: more runs were allowed this month, or the limit was lowered. */
   limitLine: (cap: number, fired: number) =>
-    `${AVALON_MAIL_RULES.capLine(cap)} · ${fired} this month`,
-  counts: (fired: number, cap: number) => `${fired} of ${cap} this month`,
+    `${AVALON_MAIL_RULES.capLine(cap)} · ${fired} this month${fired > cap ? ", past its limit" : ""}`,
+  counts: (fired: number, cap: number) =>
+    fired > cap ? `${fired} this month, past its limit of ${cap}` : `${fired} of ${cap} this month`,
   firedThisMonth: (fired: number) => `${fired} this month`,
   lastRan: (when: string) => `last ran ${when}`,
   neverRan: "hasn't run yet",
@@ -143,6 +145,8 @@ export const AVALON_MAIL_RULES = {
     mailbox: "Paused because this mailbox was disconnected.",
     agent: (lead: string | null) =>
       `Paused because ${lead ?? "its agent"} was retired. Choose an agent to resume it.`,
+    agentTheirs: (lead: string | null, setter: string) =>
+      `Paused because ${lead ?? "its agent"} was retired. Only ${setter || "the person who set it up"} can choose another agent for it.`,
     unknown: "Paused.",
   },
   changed:
@@ -218,6 +222,8 @@ export const AVALON_MAIL_RULES = {
   pauseRow:
     "Stops it until it's resumed. Runs already waiting show as held; mail that arrives meanwhile isn't picked up.",
   resumeRow: "Turns it on again. From then on it runs for you.",
+  resumeRowTheirs: (setter: string) =>
+    `Turns it on again. It keeps running for ${setter || "the person who set it up"}.`,
   removeRow: "Stops it for good.",
   goneMailbox: "A mailbox no longer connected",
   /** A mailbox's removed rules, kept 30 days so their runs can still be read; read when shown. */
@@ -232,7 +238,7 @@ export const AVALON_MAIL_RULES = {
   limitChange: "Change limit",
   limitTitle: "Change the monthly limit",
   limitField: "Runs a month, at most",
-  limitHint: "From 1 to 1000. Mail already held stays held; Run now can still run it.",
+  limitHint: "From 1 to 1000. Mail already held waits for next month.",
   limitSave: "Save",
   limitSaving: "Saving",
   limitCancel: "Cancel",
@@ -308,6 +314,21 @@ export const avalonMailRuleLeadOf = (
 const isRetired = (lead: AvalonMailRuleLead) =>
   lead.retired !== undefined && lead.retired !== false;
 
+/** Someone else's rule that stays theirs when the viewer resumes it, as the host keeps it. */
+const staysTheirs = (rule: AvalonMailRule, viewer: AvalonPersonId | null | undefined) =>
+  rule.setterReads === true && viewer != null && rule.saidBy !== viewer;
+
+/** What Resume does, beside its button: whose the rule is from then on. */
+export const avalonMailRuleResumeLine = (
+  rule: AvalonMailRule,
+  viewer: AvalonPersonId | null | undefined,
+): string =>
+  staysTheirs(rule, viewer)
+    ? AVALON_MAIL_RULES.resumeRowTheirs(rule.setterName.trim())
+    : AVALON_MAIL_RULES.resumeRow;
+
+const leadGone = (lead: AvalonMailRuleLead | null) => lead === null || isRetired(lead);
+
 export interface AvalonMailRuleStateView {
   readonly label: string;
   /** `ok` says nothing beside the row; the others are its badge or quiet text. */
@@ -324,6 +345,7 @@ export function avalonMailRuleState(
     readonly leads: ReadonlyArray<AvalonMailRuleLead>;
     readonly words?: AvalonMailRuleWords | undefined;
     readonly resolve?: M | undefined;
+    readonly viewer?: AvalonPersonId | null | undefined;
   },
 ): AvalonMailRuleStateView {
   const copy = AVALON_MAIL_RULES;
@@ -366,18 +388,21 @@ export function avalonMailRuleState(
     };
   }
   const lead = avalonMailRuleLeadOf(options.leads, rule);
-  const needsLead = rule.pausedWhy === "agent" || lead === null || isRetired(lead);
+  const theirs = staysTheirs(rule, options.viewer);
+  const needsLead = leadGone(lead) || (!theirs && rule.pausedWhy === "agent");
   const why = copy.pausedWhy;
   const detail =
-    rule.pausedWhy === "person"
-      ? why.person
-      : rule.pausedWhy === "left"
-        ? why.left(rule.setterName.trim())
-        : rule.pausedWhy === "mailbox"
-          ? why.mailbox
-          : rule.pausedWhy === "agent"
-            ? why.agent(lead?.name ?? null)
-            : why.unknown;
+    theirs && needsLead
+      ? why.agentTheirs(lead?.name ?? null, rule.setterName.trim())
+      : rule.pausedWhy === "person"
+        ? why.person
+        : rule.pausedWhy === "left"
+          ? why.left(rule.setterName.trim())
+          : rule.pausedWhy === "mailbox"
+            ? why.mailbox
+            : rule.pausedWhy === "agent" && needsLead
+              ? why.agent(lead?.name ?? null)
+              : why.unknown;
   return { label: copy.states.paused, tone: "quiet", detail, needsLead };
 }
 
@@ -418,6 +443,7 @@ export function avalonMailRuleRowView(
     leads: options.leads,
     words,
     resolve: options.resolve,
+    viewer: options.viewer,
   });
   const removed = rule.state === "removed";
   // Not lastWakeAt: a wake that was held, or still waits, never ran.
@@ -511,6 +537,8 @@ export function avalonMailRulePageView(
     /** False while the host switches limits off: a limit holds nothing, so none is said. */
     readonly limitsOn?: boolean | undefined;
     readonly resolve?: M | undefined;
+    /** The reader: someone else's rule says what only they can do. */
+    readonly viewer?: AvalonPersonId | null | undefined;
   },
 ): AvalonMailRulePageView {
   const copy = AVALON_MAIL_RULES;
@@ -559,11 +587,19 @@ export function avalonMailRulePageView(
     title: avalonMailRuleMatchLine(match),
     facts,
     what: rule.what,
-    state: avalonMailRuleState(rule, { leads: options.leads, words, resolve: options.resolve }),
+    state: avalonMailRuleState(rule, {
+      leads: options.leads,
+      words,
+      resolve: options.resolve,
+      viewer: options.viewer,
+    }),
     removed:
       rule.state === "removed" ? copy.removedNote(day(rule.updatedAt, options.now, words)) : null,
   };
 }
+
+type AvalonMailRuleViewer = Pick<AvalonAccessMeResult, "access" | "handovers"> &
+  Partial<Pick<AvalonAccessMeResult, "personId">>;
 
 export interface AvalonMailRulePermissions {
   /** False for a teammate: the block is not drawn at all. */
@@ -580,7 +616,7 @@ export interface AvalonMailRulePermissions {
   readonly setLimit: boolean;
   readonly update: boolean;
   /** The viewer's level and handovers, so per-mailbox actions narrow to mailboxes they hold. */
-  readonly viewer?: Pick<AvalonAccessMeResult, "access" | "handovers"> | null | undefined;
+  readonly viewer?: AvalonMailRuleViewer | null | undefined;
 }
 
 /** What the guarded commands' permission atoms allow; the host stays the authority. */
@@ -595,7 +631,7 @@ export function avalonMailRulePermissions(input: {
   readonly runNow: boolean;
   readonly setLimit: boolean;
   readonly update: boolean;
-  readonly viewer?: Pick<AvalonAccessMeResult, "access" | "handovers"> | null | undefined;
+  readonly viewer?: AvalonMailRuleViewer | null | undefined;
 }): AvalonMailRulePermissions {
   const visible = input.list !== "refused";
   const ready = input.list === "granted";
@@ -646,14 +682,23 @@ export function avalonMailRuleActions(
     avalonOwnerLevel(can.viewer.access) ||
     avalonHandoverHeld(can.viewer.handovers, "mailbox", rule.connectionId);
   const mailboxReady = rule.mailboxUnavailable !== true;
+  // The host runs nothing of a paused rule, Run now included.
   const runnable =
-    (rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true) ||
-    rule.state === "paused";
+    rule.state === "on" && rule.setterDemoted !== true && rule.editorDemoted !== true;
+  // Its own lead is gone, and only its setter may move it to another.
+  const setterOnly =
+    staysTheirs(rule, can.viewer?.personId) && leadGone(avalonMailRuleLeadOf([], rule));
   const removed = rule.state === "removed";
   return {
     open: can.ready,
     pause: can.pause && !retired && rule.state === "on",
-    resume: can.resume && holdsMailbox && mailboxReady && canRun && rule.state === "paused",
+    resume:
+      can.resume &&
+      holdsMailbox &&
+      mailboxReady &&
+      canRun &&
+      !setterOnly &&
+      rule.state === "paused",
     remove: can.remove && !removed,
     runNow: can.runNow && mailboxReady && canRun && runnable,
     preview: can.preview && mailboxReady && canRun && !removed,

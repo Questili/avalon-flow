@@ -33,8 +33,8 @@ import { requireOwnerZone } from "../work/recordRows.ts";
 import { companyRuleMailbox, directRuleLead, ruleMaker } from "./ruleAccess.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { askAboutFailedSenders, askAboutLimit } from "./ruleHeldCard.ts";
-import { holdRuleMail, pendingRuleMail } from "./ruleLifecycle.ts";
-import { monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
+import { holdRuleMail, limitHeldMail, pendingRuleMail, releasedMail } from "./ruleLifecycle.ts";
+import { mailRuleMonthStart, monthlyMailRuleLimit, recordMailRuleWake } from "./ruleLimit.ts";
 import { mailRulePhrase, matchMailRule } from "./ruleMatch.ts";
 import { mailRulesMoved } from "./ruleRunStore.ts";
 
@@ -268,11 +268,51 @@ export const recordManualRuleMail = Effect.fn("AvalonMailRules.recordManualMail"
     VALUES (${rule.orgId}, ${eventId}, ${arrivalId}, ${rule.ruleId}, 'woke', 1)`;
 });
 
+/**
+ * Mail held at the limit in an earlier month joins the rule's first run of this one, while the
+ * rule is on, could run, and still matches it. That run counts toward the month like any other.
+ */
+const releaseEarlierMonths = Effect.fn("AvalonMailRules.releaseEarlierMonths")(function* (
+  rule: WakeRule,
+  at: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* sql<
+    Omit<Parameters<typeof matchMailRule>[1], "hasFile"> & {
+      arrivalId: string;
+      heldAt: number;
+      hasFile: 0 | 1 | null;
+    }
+  >`SELECT arrival_id AS "arrivalId", rule_held_at AS "heldAt", connection_id AS "connectionId",
+      from_address AS "fromAddress", class, has_file AS "hasFile", sender_check AS "senderCheck"
+    FROM avalon_arrivals WHERE ${limitHeldMail(sql, rule.orgId, rule.ruleId)}`;
+  if (rows.length === 0) return;
+  const monthStart = mailRuleMonthStart(at, yield* requireOwnerZone(rule.orgId));
+  const earlier = rows.filter(({ heldAt }) => heldAt < monthStart);
+  if (earlier.length === 0) return;
+  const runnable = yield* checked(rule);
+  if ("held" in runnable) return;
+  const filter = { connectionId: rule.connectionId, ...runnable.match };
+  const ids = earlier.flatMap(({ arrivalId, hasFile, ...mail }) =>
+    matchMailRule(
+      filter,
+      { ...mail, hasFile: hasFile === null ? null : hasFile === 1 },
+      { subject: "defer" },
+    ) === "match"
+      ? [arrivalId]
+      : [],
+  );
+  if (ids.length > 0)
+    yield* sql`UPDATE avalon_arrivals SET ${releasedMail(sql)}
+      WHERE org_id = ${rule.orgId} AND arrival_id IN ${sql.in(ids)}`;
+});
+
 const flush = Effect.fn("AvalonMailRules.flush")(function* (rule: WakeRule, at: number) {
   const sql = yield* SqlClient.SqlClient;
   const ruleMatch = Option.getOrUndefined(decodeMatch(rule.matchJson));
   if (rule.state === "on" && ruleMatch !== undefined)
     yield* askAboutFailedSenders(rule, avalonMailRuleMatchLine(ruleMatch), at);
+  if (rule.state === "on") yield* releaseEarlierMonths(rule, at);
   const pending = pendingRuleMail(sql, rule.orgId, [rule.ruleId]);
   const [first, ...rest] = yield* sql<WakeMail & { total: number }>`
     SELECT ${sql.literal(mailColumns)}, COUNT(*) OVER () AS total

@@ -1637,6 +1637,139 @@ it.effect(
     }).pipe(Effect.provide(fixture)),
 );
 
+/** A rule with a limit of 1, its first mail run and the others held, as the feed leaves them. */
+const ruleAtLimit = Effect.fn("AvalonMailRulesTest.ruleAtLimit")(function* (
+  sql: SqlClient.SqlClient,
+  held: ReadonlyArray<string>,
+) {
+  const rules = yield* MailRules.AvalonMailRules;
+  yield* TestClock.setTime(Date.parse("2026-11-27T12:00:00Z"));
+  yield* sql`UPDATE avalon_people SET time_zone = 'UTC', hold_outside_hours = 0`;
+  const rule = yield* rules.createFromTap(owners, { ...tap, monthlyCap: 1 });
+  const ref = { orgId, ruleId: rule.ruleId };
+  const check = Effect.fn("AvalonMailRulesTest.check")(function* (arrivalId?: string) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* sql.withTransaction(
+      Effect.gen(function* () {
+        const matches = yield* matchingRules(orgId, connectionId);
+        if (arrivalId !== undefined) {
+          yield* sql`INSERT INTO avalon_arrivals (org_id, arrival_id, connection_id, message_id,
+            from_address, received_at, noticed_at, class, state, sender_check)
+            VALUES ('org', ${arrivalId}, 'mail', ${arrivalId}, 'bill@juniper.example',
+              ${now}, ${now}, 'known_biller', 'settled', 'passed')`;
+          yield* claimRuleMail(matches[0]!.rule, arrivalId, null, "match", null);
+        }
+        yield* flushRuleMail(matches, now);
+      }),
+    );
+    yield* TestClock.adjust(MINUTE_MS);
+  });
+  const finishRuns = sql`UPDATE avalon_events SET state = 'done'`.pipe(
+    Effect.andThen(sql`UPDATE avalon_mail_rule_runs SET settled_at = 1, outcome = 'nothing'`),
+  );
+  for (const arrivalId of ["first", ...held]) yield* check(arrivalId);
+  yield* finishRuns;
+  const states = sql<{ id: string; state: string }>`SELECT arrival_id AS id, rule_state AS state
+    FROM avalon_arrivals ORDER BY noticed_at`.pipe(
+    Effect.map((rows) => Object.fromEntries(rows.map(({ id, state }) => [id, state]))),
+  );
+  const listed = rules.list(owners, { orgId }).pipe(Effect.map(({ rules }) => rules[0]!));
+  return { rules, ref, check, finishRuns, states, listed };
+});
+
+it.effect("mail held at the monthly limit runs once, in one run, when the next month starts", () =>
+  Effect.gen(function* () {
+    const sql = yield* seed();
+    const { rules, ref, check, finishRuns, states, listed } = yield* ruleAtLimit(sql, [
+      "held",
+      "held-too",
+      "other-sender",
+      "run-by-hand",
+    ]);
+    assert.include(yield* rules.runNow(owners, ref), { arrivalId: "run-by-hand" });
+    yield* finishRuns;
+    // The rule was narrowed since: this one is no longer its mail.
+    yield* sql`UPDATE avalon_arrivals SET from_address = 'post@elsewhere.example'
+      WHERE arrival_id = 'other-sender'`;
+    yield* check();
+    const waiting = {
+      first: "woke",
+      held: "held_cap",
+      "held-too": "held_cap",
+      "other-sender": "held_cap",
+      "run-by-hand": "held_cap",
+    };
+    assert.deepStrictEqual(yield* states, waiting);
+
+    // Paused over the first of the month, it keeps its mail held until it is resumed.
+    yield* rules.pause(owners, ref);
+    yield* TestClock.setTime(Date.parse("2026-12-01T00:00:00Z"));
+    yield* check();
+    assert.deepStrictEqual(yield* states, waiting);
+    yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "resume-in-december" });
+    yield* check();
+    const ran = { ...waiting, held: "woke", "held-too": "batched" };
+    assert.deepStrictEqual(yield* states, ran);
+    assert.include(yield* listed, { month: "2026-12", fired: 1, atLimit: true });
+    yield* check();
+    assert.deepStrictEqual(yield* states, ran);
+    assert.include(yield* listed, { fired: 1 });
+    assert.deepStrictEqual(
+      yield* sql`SELECT arrival_id AS id, COUNT(*) AS runs FROM avalon_mail_rule_runs
+        GROUP BY arrival_id ORDER BY arrival_id`,
+      ["first", "held", "held-too", "run-by-hand"].map((id) => ({ id, runs: 1 })),
+    );
+  }).pipe(Effect.scoped, Effect.provide(withChats)),
+);
+
+it.effect(
+  "Allow more runs keeps the month's count, runs held mail once, and waits for a pause",
+  () =>
+    Effect.gen(function* () {
+      const sql = yield* seed();
+      const { rules, ref, check, finishRuns, states, listed } = yield* ruleAtLimit(sql, [
+        "held",
+        "run-by-hand",
+      ]);
+      yield* rules.runNow(owners, ref);
+      yield* finishRuns;
+      const allow = Effect.gen(function* () {
+        const tapped: ActionTap = {
+          orgId,
+          widget: { widgetId: AvalonWidgetId.make("limit-card") } as unknown as ActionTap["widget"],
+          personId: meera,
+          memberId: undefined,
+          now: yield* Clock.currentTimeMillis,
+        };
+        return yield* runRuleHeld(tapped, {
+          kind: "rule_held_run",
+          ruleId: ref.ruleId,
+          why: "monthly_limit",
+          month: "2026-11",
+          label: "Juniper",
+          heldThrough: null,
+        });
+      });
+      yield* rules.pause(owners, ref);
+      assert.strictEqual((yield* allow.pipe(Effect.flip)).reason, "invalid_state");
+      assert.include(yield* states, { held: "held_cap" });
+      yield* rules.resume(owners, { ...ref, agentId, chatId, tapId: "resume-to-allow" });
+      assert.strictEqual((yield* allow).title, "Allowed more runs");
+      assert.include(yield* listed, { monthlyCap: 1, fired: 1, atLimit: false });
+      yield* check();
+      assert.deepStrictEqual(yield* states, {
+        first: "woke",
+        held: "woke",
+        "run-by-hand": "held_cap",
+      });
+      assert.include(yield* listed, { monthlyCap: 1, fired: 2, atLimit: true });
+      const automatic = (yield* rules.history(owners, ref)).entries.filter(
+        (entry) => entry.kind === "mail" && entry.state === "woke" && entry.manual !== true,
+      );
+      assert.lengthOf(automatic, 2);
+    }).pipe(Effect.scoped, Effect.provide(withChats)),
+);
+
 it.effect("a queued mail rule wake drops quietly when edited filters no longer match it", () =>
   Effect.gen(function* () {
     const sql = yield* seed();
