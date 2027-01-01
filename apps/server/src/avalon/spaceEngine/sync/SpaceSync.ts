@@ -408,14 +408,18 @@ const make = Effect.gen(function* () {
           if (syncId !== undefined && old === undefined) return yield* notFound;
           if (live !== undefined && live.syncId !== syncId)
             return yield* invalid(`${live.label} already keeps these up to date.`);
-          // The same list of the same service goes on with the records it brought.
           const isSame =
             old !== undefined &&
             old.connectionId === plan.connectionId &&
             old.plan.tool === plan.tool &&
             old.plan.id === plan.id &&
             Equal.equals(old.plan.ask, plan.ask);
-          const id = isSame
+          // While it keeps them, another list goes on with the same records: the next whole read says
+          // which of them are still listed. Once disconnected they are people's, and only its own list
+          // takes them up again.
+          const goesOn = old !== undefined && (isSame || old.state !== "ended");
+          const isOnSame = isSame && old.state !== "ended";
+          const id = goesOn
             ? old.syncId
             : `sync_${SecureRandom.uuidV4Unsafe().replaceAll("-", "").slice(0, 16)}`;
           const others = yield* othersHere(orgId, plan.kind, id);
@@ -423,11 +427,12 @@ const make = Effect.gen(function* () {
             return yield* invalid(
               "There are more records here now than you were shown. Look again before they are put away.",
             );
-          if (isSame)
+          if (goesOn)
             yield* sql`UPDATE avalon_engine_syncs SET plan_json = ${encodeSyncPlan(plan)},
-                label = ${service.label}, state = 'on', why = NULL, by_id = ${asker.who.id},
-                tries = 0, next_at = ${now},
-                filled_at = ${old.state === "ended" ? null : old.filledAt}
+                connection_id = ${plan.connectionId}, label = ${service.label}, state = 'on',
+                why = NULL, by_id = ${asker.who.id}, tries = 0, next_at = ${now},
+                filled_at = ${isOnSame ? old.filledAt : null}
+                ${isSame ? sql`` : sql`, read_at = NULL, as_of = NULL, last_json = NULL`}
               WHERE org_id = ${orgId} AND sync_id = ${id}`;
           else {
             yield* sql`UPDATE avalon_engine_syncs SET state = 'removed'
@@ -441,7 +446,7 @@ const make = Effect.gen(function* () {
             asker,
             plan,
             service.label,
-            isSame && old.state !== "ended" ? "changed" : "began",
+            goesOn && old.state !== "ended" ? "changed" : "began",
           );
           return (yield* syncById(orgId, id))!;
         }),
