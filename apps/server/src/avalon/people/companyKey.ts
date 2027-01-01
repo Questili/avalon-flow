@@ -164,7 +164,7 @@ const make = Effect.gen(function* () {
             id: "avalon-company-key",
             title: "Your team needs its own AI key",
             line: `Nothing stops: your agents keep working on ${names(plans)}. But an AI plan is for one person, so add your company's key in Settings → AI accounts when you can.`,
-            to: { _tag: "settings" },
+            to: { _tag: "settings", page: "ai_accounts" },
           },
         });
       // Said only once each account has answered: a check still running is no move to a key.

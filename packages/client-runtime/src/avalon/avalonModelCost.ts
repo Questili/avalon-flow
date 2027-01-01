@@ -5,7 +5,7 @@ import { mSource, msg, type M } from "gt-i18n";
 /** What a model costs to run, in the owner's words: where it's chosen, and where plans are paid. */
 export const AVALON_MODEL_COST = {
   signIns: msg(
-    "Agents can use this account for your whole team, even when no one is online. Choose an account that allows both.",
+    "On your own, use your AI plan or a pay-per-use key. Once someone joins you, your agents need your company's own API key.",
   ),
   heavyRoutine: msg(
     "This is one of the heaviest models, and background checks run often, so it uses up your allowance quickly. A lighter model handles them well; keep the heavier one for each agent's own work.",
