@@ -42,7 +42,6 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -102,6 +101,7 @@ import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { prepareActCard } from "../spaceEngine/build/actCard.ts";
 import { cardRef, openCardLines } from "../spaceEngine/build/ownCards.ts";
 import { sealPlans } from "../widgets/cardPlans.ts";
+import { CodingAgentTap } from "../work/keyCall.ts";
 import { tappedBuilds } from "../work/ownRequest.ts";
 import { runChange } from "../people/handoverTool.ts";
 
@@ -2144,37 +2144,51 @@ it.effect(
     }).pipe(Effect.provide(layer)),
 );
 
-it.effect("a bare press never answers with a suggestion beside a box left empty", () =>
-  Effect.gen(function* () {
-    const { chat, open, asks } = yield* seed();
-    const suggested = { ...field("value-1", "Payment terms"), value: "30 days" };
-    const press = Effect.fnUntraced(function* (
-      clientId: string,
-      ask: ReadonlyArray<ReturnType<typeof field>>,
-    ) {
-      const opened = yield* open({
-        clientId,
-        question: `Confirm the details? (${clientId})`,
-        options: [{ label: "Send" }],
-        blocks: {
-          v: 1,
-          show: [],
-          ask,
-          buttons: [{ id: "submit", label: "Send", does: "submit" }],
-        },
+it.effect(
+  "a bare press never answers a card with boxes, except by a key that read their suggestions",
+  () =>
+    Effect.gen(function* () {
+      const { chat, open, asks } = yield* seed();
+      const suggested = { ...field("value-1", "Payment terms"), value: "30 days" };
+      const press = Effect.fnUntraced(function* (
+        clientId: string,
+        ask: ReadonlyArray<ReturnType<typeof field>>,
+        key?: { readonly sessionId: string; readonly label: string },
+      ) {
+        const opened = yield* open({
+          clientId,
+          question: `Confirm the details? (${clientId})`,
+          options: [{ label: "Send" }],
+          blocks: {
+            v: 1,
+            show: [],
+            ask,
+            buttons: [{ id: "submit", label: "Send", does: "submit" }],
+          },
+        });
+        const { widget } = yield* asks.read(opened.askId, [zoya]);
+        const refused = yield* chat.act([zoya], { ...tap(widget), value: "submit" }).pipe(
+          Effect.provideService(CodingAgentTap, key),
+          Effect.as(null),
+          Effect.catch((error) => Effect.succeed(error.message)),
+        );
+        return { refused, state: decode((yield* asks.read(opened.askId, [zoya])).widget.state) };
       });
-      const { widget } = yield* asks.read(opened.askId, [zoya]);
-      const exit = yield* Effect.exit(chat.act([zoya], { ...tap(widget), value: "submit" }));
-      return { exit, state: decode((yield* asks.read(opened.askId, [zoya])).widget.state) };
-    });
-    const unseen = yield* press("bare-optional", [suggested, field("value-2", "Notes (optional)")]);
-    assert.isTrue(Exit.isFailure(unseen.exit));
-    assert.isNull(unseen.state.answer);
-    // Every box suggested, the press still says yes to them all.
-    const whole = yield* press("bare-suggested", [suggested]);
-    assert.isTrue(Exit.isSuccess(whole.exit));
-    assert.strictEqual(whole.state.answerWords, "30 days");
-  }).pipe(Effect.provide(layer)),
+      const beside = [suggested, field("value-2", "Notes (optional)")];
+      const key = { sessionId: "zoya-key", label: "laptop" };
+      for (const unseen of [
+        yield* press("bare-optional", beside),
+        yield* press("bare-suggested", [suggested]),
+        yield* press("key-optional", beside, key),
+      ]) {
+        assert.strictEqual(unseen.refused, "Fill in the fields, or reply in this chat.");
+        assert.isNull(unseen.state.answer);
+      }
+      // A key sends no form, and was given every suggestion in the card's text.
+      const read = yield* press("key-suggested", [suggested], key);
+      assert.isNull(read.refused);
+      assert.strictEqual(read.state.answerWords, "30 days");
+    }).pipe(Effect.provide(layer)),
 );
 
 it("a filled card whose fields can't be named reads as its button, then as what was typed", () => {
