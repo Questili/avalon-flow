@@ -14,6 +14,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
@@ -257,10 +258,11 @@ export function refreshAvalonAccessMe<R, ER>(
   avalonAccessAtoms(runtime).retryKind(registry, environmentId);
 }
 
+const isChatError = Schema.is(AvalonChatError);
 const CHANGE_IN_PROGRESS = "Another change is in progress.";
 /** This app refused a change itself, because its last one to the same thing has no answer yet. */
 export const avalonStillChanging = (error: unknown) =>
-  error instanceof AvalonChatError && error.message === CHANGE_IN_PROGRESS;
+  isChatError(error) && error.message === CHANGE_IN_PROGRESS;
 
 /** The scheduler's key locks a resource, not a particular edit. A different edit must
  * never receive its predecessor's answer. Keep the payload out of keys and logs. */
