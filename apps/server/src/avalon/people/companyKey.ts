@@ -1,4 +1,3 @@
-import { AvalonChatError } from "@t3tools/contracts/avalonChat";
 import { avalonAccountKind, avalonProviderFacts } from "@t3tools/contracts/avalonProviders";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -10,7 +9,6 @@ import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as SqlClient from "effect/sql/SqlClient";
-import type * as SqlError from "effect/sql/SqlError";
 
 import { ProviderRegistry } from "../../provider/ProviderRegistry.ts";
 import { ServerSettingsService } from "../../serverSettings.ts";
@@ -41,10 +39,6 @@ export class AvalonCompanyKey extends Context.Service<
   {
     /** Why company work may not run on an account right now; undefined where it may. */
     readonly rule: Effect.Effect<(account: ProviderInstanceId) => string | undefined>;
-    /** Refuses the link that would make one person a team while their agents run on a plan. */
-    readonly beforeSecondPerson: (
-      byOwner: boolean,
-    ) => Effect.Effect<void, AvalonChatError | SqlError.SqlError>;
     /**
      * The accounts changed: an earlier team still on a plan is told once, and one that has moved is
      * like any other from here. True when nothing the agents use needs a key any more.
@@ -138,18 +132,6 @@ const make = Effect.gen(function* () {
         held && plans.has(account)
           ? `${plans.get(account)} isn't on your company's own AI key. A plan is for one person, so a team's agents need a key.`
           : undefined;
-    }),
-    beforeSecondPerson: Effect.fn("AvalonCompanyKey.beforeSecondPerson")(function* (byOwner) {
-      if ((yield* standing).team) return;
-      const plans = (yield* inUse).filter(isPlan);
-      if (plans.length === 0) return;
-      const add = byOwner
-        ? "add your company's own AI key"
-        : "ask an owner to add the company's own AI key";
-      return yield* new AvalonChatError({
-        reason: "invalid_state",
-        message: `Your agents run on ${names(plans)} without a company key. An AI plan is for one person, so before anyone else joins, ${add} in Settings → AI accounts. Then send the invite.`,
-      });
     }),
     accountsChanged: Effect.gen(function* () {
       const { team, before } = yield* standing;

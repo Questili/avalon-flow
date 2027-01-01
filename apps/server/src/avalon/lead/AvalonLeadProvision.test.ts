@@ -1496,7 +1496,6 @@ describe("AvalonLeadProvision", () => {
             rule: Effect.succeed((account: string) =>
               account === sonnet.instanceId ? "A plan is for one person." : undefined,
             ),
-            beforeSecondPerson: () => Effect.void,
             accountsChanged: Effect.succeed(false),
             attach: () => Effect.void,
           }),

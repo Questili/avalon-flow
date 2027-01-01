@@ -5,7 +5,6 @@ import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/provi
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -24,7 +23,6 @@ import * as CompanyKey from "./companyKey.ts";
 
 const at = "2026-12-30T09:00:00.000Z";
 const work = ProviderInstanceId.make("work");
-const spare = ProviderInstanceId.make("spare");
 
 type Account = Pick<ServerProvider, "auth" | "setup"> & { readonly driver: string };
 const signedIn = (driver: string, type?: string): Account => ({
@@ -117,41 +115,14 @@ it.effect.each([
     signedIn("opencode", "opencode"),
     { ...signedIn("opencode", "opencode"), setup: { apiKey: "configured" } } as Account,
   ],
-] as const)("asks for a key before the second person joins, on %s", ([, plan, paid]) =>
+] as const)("holds a second person's agents until the company has a key, on %s", ([, plan, paid]) =>
   Effect.gen(function* () {
-    const { key, now, join, refused } = yield* company({ work: plan });
+    const { now, join, refused } = yield* company({ work: plan });
     assert.isFalse(yield* refused, "one person may use their plan");
-    const asked = yield* key.beforeSecondPerson(true).pipe(Effect.flip);
-    assert.include(asked.message, "add your company's own AI key");
-    const manager = yield* key.beforeSecondPerson(false).pipe(Effect.flip);
-    assert.include(manager.message, "ask an owner");
-    // An invite that was already out still lets them in; their agents wait for the key.
     yield* join;
     assert.isTrue(yield* refused);
     now({ work: paid });
     assert.isFalse(yield* refused);
-    yield* key.beforeSecondPerson(true);
-  }).pipe(Effect.scoped, Effect.provide(test)),
-);
-
-it.effect("invites with no AI account, or while its check is still running", () =>
-  Effect.gen(function* () {
-    const { key, now } = yield* company({});
-    yield* key.beforeSecondPerson(true);
-    now({ work: { driver: "claudeAgent", auth: { status: "unauthenticated" } } });
-    yield* key.beforeSecondPerson(true);
-    now({ work: { driver: "claudeAgent", auth: { status: "unknown" } } });
-    yield* key.beforeSecondPerson(true);
-  }).pipe(Effect.scoped, Effect.provide(test)),
-);
-
-it.effect("asks when one agent of several, or the one new agents get, is still on a plan", () =>
-  Effect.gen(function* () {
-    const { key, orgId, sql } = yield* company({ work: claudeKey, spare: claudePlan });
-    yield* key.beforeSecondPerson(true);
-    yield* sql`INSERT INTO avalon_agent_defaults (org_id, models_json)
-      VALUES (${orgId}, ${JSON.stringify({ instanceId: spare, model: "any" })})`;
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(key.beforeSecondPerson(true))));
   }).pipe(Effect.scoped, Effect.provide(test)),
 );
 
@@ -165,7 +136,6 @@ it.effect("keeps a team that was already on a plan working, until it has its own
     yield* runAvalonMigrations();
     yield* runAvalonMigrations();
     assert.isFalse(yield* refused);
-    yield* key.beforeSecondPerson(true);
 
     const news = Effect.map(readBell(orgId, personId), ({ items }) =>
       items.filter(({ title }) => title === "Your team needs its own AI key"),
@@ -189,13 +159,12 @@ it.effect("keeps a team that was already on a plan working, until it has its own
 
 it.effect("lets the last person left use a plan again, and asks again for the next", () =>
   Effect.gen(function* () {
-    const { key, join, leave, orgId, sql, refused } = yield* company({ work: claudePlan });
+    const { join, leave, orgId, sql, refused } = yield* company({ work: claudePlan });
     yield* sql`INSERT INTO avalon_plan_teams (org_id) VALUES (${orgId})`;
     yield* join;
     assert.isFalse(yield* refused);
     yield* leave;
     assert.isFalse(yield* refused);
-    assert.isTrue(Exit.isFailure(yield* Effect.exit(key.beforeSecondPerson(true))));
     yield* sql`UPDATE avalon_people SET removed_at = NULL`;
     assert.isTrue(yield* refused);
   }).pipe(Effect.scoped, Effect.provide(test)),
