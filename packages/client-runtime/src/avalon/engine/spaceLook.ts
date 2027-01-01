@@ -369,9 +369,9 @@ function stays(
   });
 }
 
-const dayColumn = (name: string): AvalonEngineColumn => ({
+const dayColumn = (name: string, label: string): AvalonEngineColumn => ({
   name,
-  label: "",
+  label,
   type: { _tag: "date", time: false },
   worked: true,
   editable: false,
@@ -453,6 +453,11 @@ function namedDay(one: AvalonCellLook, context: AvalonLookContext): string {
     : m(COPY.onDay(one.label, text));
 }
 
+/** A day worked out from another, as a bill's from "Due", goes by what the list calls that one. */
+const dayLabel = ({ block }: ListPlan, row: AvalonEngineRow, day: string) =>
+  block.columns.find((one) => one.type._tag === "date" && row.cells[one.name] === row.cells[day])
+    ?.label ?? "";
+
 function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const { block, context } = plan;
   const m = resolver(context);
@@ -510,7 +515,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   // A list that shows no day still says since when a late one is late.
   const since =
     late && !dueShown && due !== undefined && row.cells[due] != null
-      ? [avalonCellLook(dayColumn(due), row.cells[due], context, "late")]
+      ? [avalonCellLook(dayColumn(due, dayLabel(plan, row, due)), row.cells[due], context, "late")]
       : [];
   const line = [...since, ...stays(cells, row, context, plan.day)];
   const dueOn = line.some((one) => one.name === due && one.text !== null) ? row.cells[due!] : null;
