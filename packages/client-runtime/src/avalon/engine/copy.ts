@@ -41,6 +41,9 @@ export const AVALON_ENGINE_COPY = {
       { count },
       { one: part`${{ count }} day late`, other: part`${{ count }} days late` },
     )}`,
+  /** Beside how late it is: "12 days late · due Dec 20". */
+  dueOn: (day: string) => msg`due ${{ day }}`,
+  dueEarlierToday: (time: string) => msg`due today, ${{ time }}`,
   minutes: (count: number) =>
     msg`${plural(
       { count },
@@ -111,6 +114,9 @@ export const AVALON_ENGINE_COPY = {
   addDetails: msg("Add details"),
   hasIt: (name: string) => msg`${{ name }} has it`,
   youHaveIt: msg("You have it"),
+  /** On what nobody has in hand: "You have it" on a bill reads as having the money. */
+  looksAfter: (name: string) => msg`${{ name }} looks after this`,
+  youLookAfter: msg("You look after this"),
   addAnother: msg("Save and add another"),
   addedSoFar: (count: number) => msg`Added so far: ${{ count }}`,
   several: msg("Separate them with commas."),

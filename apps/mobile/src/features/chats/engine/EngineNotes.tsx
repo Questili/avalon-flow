@@ -61,6 +61,12 @@ import { useAvalonHostAt } from "../state/useAvalonHost";
 import { useAvalonOpenChat } from "../state/useAvalonOpenChat";
 import type { AvalonRecordStream } from "@t3tools/client-runtime/avalon/engine/stream";
 import { useAvalonWorkDirectory, type AvalonWorkTarget } from "../state/useAvalonWork";
+import { cn } from "../../../lib/cn";
+import {
+  avalonLines,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "../components/avalonTextGrows";
 
 /** What the previewer opens a comment's file from. */
 export const engineNoteFile = (
@@ -91,6 +97,7 @@ export function EngineNoteBox(props: {
   readonly space: AvalonEngineCard;
   readonly notes: AvalonRecordStream["notes"];
 }) {
+  const grows = useAvalonTextGrows();
   const { notes, target, space } = props;
   const gt = useGT();
   const m = useMessages();
@@ -236,6 +243,7 @@ export function EngineNoteBox(props: {
                 {mention.matches.map((targetItem) => (
                   <Chip
                     key={targetItem.key}
+                    wrap={grows}
                     label={
                       targetItem.handle !== null
                         ? `${targetItem.name} (@${targetItem.handle})`
@@ -253,6 +261,7 @@ export function EngineNoteBox(props: {
                 {draft.attachments.map((attachment) => (
                   <Chip
                     key={attachment.id}
+                    wrap={grows}
                     label={attachment.name}
                     selected
                     onPress={() => {
@@ -307,6 +316,8 @@ export function EngineNoteRow(props: {
   readonly onRemove: () => void;
   readonly onOpenFile: (file: AvalonAttachment) => void;
 }) {
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const { note, when } = props;
   const m = useMessages();
 
@@ -327,12 +338,18 @@ export function EngineNoteRow(props: {
             }}
             size="small"
           />
-          <Text textRole="footnote" numberOfLines={1} className="min-w-0 shrink text-foreground">
-            {note.author.name}
-          </Text>
-          <Text textRole="caption" className="text-foreground-muted">
-            {when}
-          </Text>
+          <View className={cn("min-w-0 shrink", !stacks && "flex-row items-center gap-2")}>
+            <Text
+              textRole="footnote"
+              numberOfLines={avalonLines(1, grows)}
+              className="min-w-0 shrink text-foreground"
+            >
+              {note.author.name}
+            </Text>
+            <Text textRole="caption" className="text-foreground-muted">
+              {when}
+            </Text>
+          </View>
         </View>
         {props.canRemove ? (
           <IconButton
@@ -388,6 +405,7 @@ export function EngineTalkSheet(props: {
     message?: string,
   ) => Promise<{ readonly chatId: Parameters<ReturnType<typeof useAvalonOpenChat>>[2] } | null>;
 }) {
+  const grows = useAvalonTextGrows();
   const m = useMessages();
   const openChat = useAvalonOpenChat();
   const [picked, setPicked] = useState<AvalonAskAgent["agentId"] | null>(
@@ -434,6 +452,7 @@ export function EngineTalkSheet(props: {
               {props.agents.map((agent) => (
                 <Chip
                   key={agent.agentId}
+                  wrap={grows}
                   label={agent.name}
                   selected={selected?.agentId === agent.agentId}
                   onPress={() => setPicked(agent.agentId)}

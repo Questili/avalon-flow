@@ -104,7 +104,7 @@ export const environmentAlreadySavedError = (platformManaged = false) =>
     ...translatableDetail(
       msg("This environment is already saved. The existing connection was not replaced."),
       platformManaged
-        ? msg("Open the join link in a different browser instead.")
+        ? msg("Open the invite link in a different browser instead.")
         : msg("Remove it in Settings → Environments to join with this link."),
     ),
   });

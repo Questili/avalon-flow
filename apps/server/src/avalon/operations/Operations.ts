@@ -15,12 +15,14 @@ import * as Effect from "effect/Effect";
 import { CodingAgentTap } from "../work/keyCall.ts";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import * as AvalonBlocks from "../blocks/AvalonBlocks.ts";
 import { CONNECTION_LIMITS } from "../connections/limits.ts";
+import { MAIL_SEND_TOOL_NAMES, MAIL_TOOL } from "../connections/MailProvider.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
 import { accessOf } from "../people/AvalonAccess.ts";
 import { heldHandovers } from "../people/handoverRows.ts";
@@ -703,16 +705,101 @@ export const copyAskOperation = Effect.fnUntraced(function* (
       ON CONFLICT (org_id, op_id) DO NOTHING`;
 }, Effect.orDie);
 
-/** Deletes `avalon_operations` rows older than `before` in bounded batches (90-day retention). */
+/** Avalon Flow's own mailbox tools that only look. Saving an attachment writes a file. */
+const OWN_READS = [
+  MAIL_TOOL.list,
+  MAIL_TOOL.search,
+  MAIL_TOOL.read,
+  MAIL_TOOL.events,
+  MAIL_TOOL.event,
+];
+/** What an old refused send keeps of its arguments: to whom, about what and when. No words. */
+const KEPT_OF_UNSENT = [
+  "to",
+  "cc",
+  "invitees",
+  "subject",
+  "title",
+  "start",
+  "end",
+  "threadId",
+  "eventId",
+  "attachmentCount",
+];
+const decodeJson = Schema.decodeUnknownOption(Json);
+
+/** `args_json` without a mail's words. Arguments cut short are no longer JSON: each is found by name. */
+const withoutWords = (argsJson: string) => {
+  const args = Option.getOrUndefined(decodeJson(argsJson));
+  const kept: Record<string, unknown> = {};
+  for (const key of KEPT_OF_UNSENT) {
+    const value = Predicate.isObject(args)
+      ? args[key]
+      : // A quote inside a value is escaped, so this name can only be an argument's own.
+        Option.getOrUndefined(
+          decodeJson(
+            new RegExp(`"${key}":(\\[[^\\]]*\\]|"(?:[^"\\\\]|\\\\.)*")`).exec(argsJson)?.[1],
+          ),
+        );
+    if (value !== undefined) kept[key] = value;
+  }
+  if (Predicate.isObject(args) && Array.isArray(args.attachments) && args.attachments.length > 0)
+    kept.attachmentCount = args.attachments.length;
+  return toJson(kept);
+};
+
+/**
+ * A refused call is logged as the agent made it, a mail's whole text included: the words go. Only
+ * "refused" proves nothing was sent. An "error" may have gone (no answer came, or a restart cut it
+ * off), so it keeps its words.
+ */
+const dropUnsentWords = Effect.fnUntraced(function* (sql: SqlClient.SqlClient, before: number) {
+  const sends = [...MAIL_SEND_TOOL_NAMES];
+  for (let i = 0; i < CONNECTION_LIMITS.pruneBatches; i++) {
+    const rows = yield* sql<{ rowid: number; args: string }>`SELECT o.rowid, o.args_json AS args
+      FROM avalon_operations o
+      WHERE o.at < ${before} AND o.status = 'refused'
+        AND (o.operation = 'mail.send'
+          OR o.operation IN ${sql.in(sends.map((tool) => `connection:${tool}`))}
+          OR o.operation IN (SELECT 'mcp:' || o.target || '/' || value FROM json_each(${toJson(sends)})))
+        AND CASE WHEN json_valid(o.args_json) THEN EXISTS (SELECT 1 FROM json_each(o.args_json)
+          WHERE key NOT IN ${sql.in(KEPT_OF_UNSENT)}) ELSE o.args_json IS NOT NULL END
+      LIMIT ${CONNECTION_LIMITS.pruneBatch}`;
+    yield* Effect.forEach(
+      rows,
+      (row) => sql`UPDATE avalon_operations SET args_json = ${withoutWords(row.args)}
+        WHERE rowid = ${row.rowid}`,
+      { discard: true },
+    ).pipe(sql.withTransaction);
+    if (rows.length < CONNECTION_LIMITS.pruneBatch) break;
+  }
+});
+
+/**
+ * Deletes reads older than `before`, worked or not; other rows are kept for good, as proof of what
+ * went out and who tapped. Notes and older writes are marked `read` too, and a service's "read-only"
+ * is its own claim, so only Avalon Flow's own mailbox reads go, and none a person was asked to allow.
+ */
 export const pruneOldOperations = Effect.fn("Operations.pruneOldOperations")(function* (
   sql: SqlClient.SqlClient,
   before: number,
 ) {
+  yield* dropUnsentWords(sql, before);
   let total = 0;
   for (let i = 0; i < CONNECTION_LIMITS.pruneBatches; i++) {
     const deleted = yield* sql<{ opId: string }>`DELETE FROM avalon_operations
       WHERE rowid IN (
-        SELECT rowid FROM avalon_operations WHERE at < ${before} LIMIT ${CONNECTION_LIMITS.pruneBatch}
+        SELECT o.rowid FROM avalon_operations o
+        LEFT JOIN avalon_connections c ON c.org_id = o.org_id AND c.connection_id = o.target
+        WHERE o.at < ${before} AND o.mark = 'read' AND o.tapped_by IS NULL
+          AND ((c.kind = 'builtin'
+              AND substr(o.operation, instr(o.operation, '/') + 1) IN ${sql.in(OWN_READS)})
+            -- Refused before any mailbox was found: a wrong name, or none it may use.
+            OR (o.target IS NULL AND o.status = 'refused'
+              AND o.operation IN ${sql.in(OWN_READS.map((tool) => `connection:${tool}`))}))
+          AND NOT EXISTS (SELECT 1 FROM avalon_connection_asks k
+            WHERE k.org_id = o.org_id AND k.ask_id = o.op_id)
+        LIMIT ${CONNECTION_LIMITS.pruneBatch}
       )
       RETURNING op_id AS "opId"`;
     total += deleted.length;

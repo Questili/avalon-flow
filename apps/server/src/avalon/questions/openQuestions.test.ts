@@ -570,7 +570,7 @@ it.effect("a question is raised once at its day, then waits for its answer", () 
       yield* Deferred.await(saved);
       assert.lengthOf(decisions, 1);
       assert.deepInclude(decisions[0], {
-        title: "Send VIOM the reminder mail I drafted?",
+        title: "An agent asked: Send VIOM the reminder mail I drafted?",
         trust: "owner",
         chat: chatOf("finance"),
         link: `card:${raised.widgetId}`,
@@ -631,12 +631,13 @@ it.effect("the owner's plain answer on an avalon_ask card is a decision; a dismi
       yield* tap(plain, "choose", "plain");
       const first = yield* Queue.take(saved);
       assert.deepInclude(first, {
-        title: "Courier for the Ostara samples?",
+        title: "An agent asked: Courier for the Ostara samples?",
         trust: "owner",
         chat: chatOf("chief"),
         link: `card:${plain.widgetId}`,
       });
-      assert.strictEqual(first.body, "Chose “Bluedart” over “DTDC”.\n\nBluedart is a day faster.");
+      assert.strictEqual(first.body, "Chose “Bluedart” over “DTDC”.");
+      assert.strictEqual(first.askerWrote, "Bluedart is a day faster.");
       // Her repeated tap replays; the next card's answer is the next decision, not a second one.
       yield* tap(plain, "choose", "plain");
       const next = yield* ask("Courier for the Vela samples?");

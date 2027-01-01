@@ -6,7 +6,7 @@ import type {
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode, Ref } from "react";
-import { act, useSyncExternalStore } from "react";
+import { act, useEffect, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -27,6 +27,8 @@ const harness = vi.hoisted(() => ({
   alerts: [] as Array<string>,
   /** What uploading an answer's files comes back with; null fails it. */
   prepared: null as unknown,
+  /** How many parts on screen listen for the window's size. */
+  sizeListeners: 0,
   /** Text set larger than the default on this phone. */
   grows: false,
   atoms: {
@@ -87,7 +89,14 @@ vi.mock("react-native", () => {
   return {
     Platform: { OS: "ios", select: (choices: { ios?: unknown }) => choices.ios },
     StyleSheet: { flatten: () => ({}), create: <T,>(styles: T) => styles },
-    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: harness.grows ? 1.3 : 1 }),
+    useWindowDimensions: () => {
+      // Listens while it is drawn, as React Native's own does.
+      useEffect(() => {
+        harness.sizeListeners += 1;
+        return () => void (harness.sizeListeners -= 1);
+      }, []);
+      return { width: 390, height: 844, fontScale: harness.grows ? 1.3 : 1 };
+    },
     Alert: { alert: () => {} },
     AccessibilityInfo: { announceForAccessibility: (line: string) => harness.announced.push(line) },
     AppState: { addEventListener: () => ({ remove: () => {} }) },
@@ -472,6 +481,7 @@ vi.mock("../../../components/ui/SliderRow", () => ({
 }));
 import { AVALON_CARD_REREAD_COPY } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 
+import { AvalonChatPinsStrip, type AvalonChatPinsController } from "../components/AvalonChatPins";
 import { AvalonFeedReveal } from "../components/avalonFeedReveal";
 import {
   AvalonAttachments,
@@ -1466,7 +1476,10 @@ it("an ended ask is one line that says who chose; words keep the person's own", 
       }),
     ),
   );
-  expect(screen.text("Correct the Juniper Cold Chain payment?")).toBeNull();
+  // The answer alone doesn't say to what, so the question follows it on the same line.
+  expect(screen.container.textContent).toContain(
+    "cover.” · Correct the Juniper Cold Chain payment?",
+  );
   expect(screen.text("You replied: “Leave it, the fee is theirs to cover.”")).not.toBeNull();
   expect(screen.text("Replied in words")).toBeNull();
 
@@ -1804,4 +1817,25 @@ it("a mail card's Send is its main button beside No", () => {
   expect(screen.button("Send").dataset.tone).toBe("primary");
   expect(screen.button("No").dataset.tone).toBe("outline");
   expect(before(screen.button("Send"), screen.button("No"))).toBe(true);
+});
+
+it("shows pinned cards as they come and go, and leaves no listener behind", () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const listening = harness.sizeListeners;
+  const show = (title: string | null) => {
+    const first = title === null ? null : { view: { title, line: null, tone: "plain" } };
+    const pins = {
+      visible: first !== null,
+      strip: { first, more: null, largeLabel: "1 pinned", hasActions: false },
+    } as unknown as AvalonChatPinsController;
+    act(() => root.render(<AvalonChatPinsStrip pins={pins} />));
+    return host.textContent;
+  };
+  expect(show(null)).toBe("");
+  expect(show("Quarterly filing")).toBe("Quarterly filing");
+  expect(show(null)).toBe("");
+  act(() => root.unmount());
+  expect(harness.sizeListeners).toBe(listening);
 });

@@ -176,7 +176,7 @@ export function AvalonSendToChatSheet(props: {
         ) : list._tag === "loading" ? (
           <View className="flex-row items-center gap-2 py-4">
             <AppActivityIndicator size="small" />
-            <Text textRole="footnote" className="text-foreground-muted">
+            <Text textRole="footnote" className="min-w-0 shrink text-foreground-muted">
               {m(AVALON_FILE_SEND.loadingChats)}
             </Text>
           </View>

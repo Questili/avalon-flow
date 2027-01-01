@@ -533,7 +533,10 @@ const make = Effect.gen(function* () {
       return current(all, now)
         .flatMap((item): ReadonlyArray<AvalonMemoryHit> => {
           if (labels !== undefined && visibility(item, labels) !== "team") return [];
-          const text = `${item.head.title}\n${item.head.what ?? ""}\n${item.body}`;
+          // Found by what the card said too, though never shown as the owner's; a team search
+          // doesn't tell of what the team can't read.
+          const asked = labels === undefined ? (item.head.asker_wrote ?? "") : "";
+          const text = `${item.head.title}\n${item.head.what ?? ""}\n${item.body}\n${asked}`;
           const lower = text.toLowerCase();
           if (!words.every((word) => lower.includes(word))) return [];
           const body = oneLine(item.head.what ?? item.body);
@@ -583,7 +586,10 @@ const make = Effect.gen(function* () {
         itemId: item.head.id,
         title: item.head.title,
         preview: previewOf(item),
-        body: item.body,
+        body:
+          item.head.asker_wrote === undefined
+            ? item.body
+            : `${item.body.trimEnd()}\n\nThe card also said, in the words of the agent that asked: ${item.head.asker_wrote}\n`,
       }));
     }, failed),
     saveRules: Effect.fn("AvalonMemoryChanges.saveRules")(function* (session, input) {

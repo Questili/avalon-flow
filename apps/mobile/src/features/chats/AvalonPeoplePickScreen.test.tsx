@@ -50,9 +50,9 @@ vi.mock("@effect/atom-react", () => ({ useAtomValue: (value: unknown) => value }
 vi.mock("./state/avalonClient", () => ({
   avalonClient: { leads, inviteCreate: { permissionAtom: mayInvite } },
 }));
+vi.mock("./components/AvalonIntro", () => ({ AvalonNeedsAiLine: () => null }));
 vi.mock("./state/useAvalonProfiles", () => ({ useAvalonProfiles: profiles }));
 vi.mock("./state/useAvalonHost", () => ({ useAvalonHostAt: () => ({ _tag: "none" }) }));
-vi.mock("../../state/atom-registry", () => ({ appAtomRegistry: {} }));
 vi.mock("../../components/ui/ErrorBanner", () => ({ ErrorBanner: () => null }));
 vi.mock("../../components/ui/AppBar", () => ({ AppBar: () => null }));
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
