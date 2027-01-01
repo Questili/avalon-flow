@@ -38,7 +38,11 @@ import {
 } from "../components/ui/alert-dialog";
 import { Button } from "../components/ui/button";
 import { StandalonePage, StandalonePageHeader } from "../components/ui/standalone-page";
-import { acceptAvalonInvite, avalonInviteMayRetry } from "../avalon/avalonInviteAccept";
+import {
+  acceptAvalonInvite,
+  avalonInviteMayRetry,
+  avalonJoinUnanswered,
+} from "../avalon/avalonInviteAccept";
 import { inviteApp } from "../avalon/avalonInviteApp";
 import { AvalonLegalLinks } from "../avalon/AvalonLegalLinks";
 import { avalonInviteLocale } from "../avalon/avalonInviteLanguage";
@@ -164,9 +168,19 @@ async function startInvite(link: string): Promise<InviteStart> {
     lookAtAvalonInvite(link, (url, init) => fetch(url, init)),
     inviteApp().then((answer) => (answer._tag === "app" ? answer.app : null)),
   ]);
+  const target = resolveAvalonInviteTarget(link);
+  const unanswered = target !== null && avalonJoinUnanswered(target.credential);
   return {
-    // Someone already in is told that, whether or not the link still works.
-    step: standing !== "new" ? standing : seen._tag === "spent" ? "spent" : "choose",
+    // Someone already in is told that, whether or not the link still works. A link this tab took
+    // without hearing back can still be finished.
+    step:
+      standing !== "new"
+        ? standing
+        : seen._tag !== "spent"
+          ? "choose"
+          : unanswered
+            ? "unreachable"
+            : "spent",
     app: avalonJoinOffersApp(navigator.userAgent) ? app : null,
     company: (seen._tag === "seen" ? seen.company : null) ?? app?.companyName ?? null,
     inviter: seen._tag === "seen" ? seen.inviter : null,

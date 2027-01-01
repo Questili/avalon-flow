@@ -454,6 +454,11 @@ export const AvalonInviteAcceptRequest = Schema.Struct({
   deviceType: Schema.optional(AuthClientMetadataDeviceType),
   /** True only when a signed-in teammate explicitly confirmed replacing their browser session. */
   replace: Schema.optional(Schema.Boolean),
+  /**
+   * 32 random bytes the joining device made up for this join and tells nobody but the host. Sent
+   * again with the same link, they get the first answer again if it never arrived.
+   */
+  attempt: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
 });
 export type AvalonInviteAcceptRequest = typeof AvalonInviteAcceptRequest.Type;
 export const AvalonInviteAcceptResult = Schema.Struct({

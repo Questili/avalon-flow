@@ -211,6 +211,49 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
     assert.equal(tls.status, 204);
     assert.match(tls.headers.get("set-cookie") ?? "", /Secure/);
 
+    // The answer to a join can be lost after the link is taken. The device that asked gets the same
+    // sign-in again; nobody else with the link does, nor anyone once a device has used it.
+    const sameSite = { ...json, origin: "http://avalon.example" };
+    const sessions = yield* SessionStore;
+    const joinWith = (secret: string, attempt?: string) =>
+      accept(JSON.stringify({ secret, ...(attempt === undefined ? {} : { attempt }) }), sameSite);
+    const cookieOf = (response: Response) =>
+      (response.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const mine = "a".repeat(64);
+    const lostLink = (yield* makeInvite).secret;
+    const counted = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_session_bindings`;
+    const [beforeJoin] = yield* counted;
+    const [lost, pressedTwice] = yield* Effect.all(
+      [joinWith(lostLink, mine), joinWith(lostLink, mine)],
+      { concurrency: 2 },
+    );
+    assert.deepEqual([lost.status, pressedTwice.status], [204, 204]);
+    assert.equal(cookieOf(pressedTwice), cookieOf(lost));
+    for (const other of [undefined, "b".repeat(64)]) {
+      const refused = yield* joinWith(lostLink, other);
+      assert.equal(refused.status, 400);
+      assert.isNull(refused.headers.get("set-cookie"));
+    }
+    const again = yield* joinWith(lostLink, mine);
+    assert.equal(again.status, 204);
+    assert.equal(cookieOf(again), cookieOf(lost));
+    const [afterJoin] = yield* counted;
+    assert.equal(afterJoin!.n, beforeJoin!.n + 1);
+    const joined = yield* sessions.verify(cookieOf(lost).slice(cookieOf(lost).indexOf("=") + 1));
+    yield* sessions.markConnected(joined.sessionId);
+    assert.equal((yield* joinWith(lostLink, mine)).status, 400);
+
+    // Nor does it bring back a sign-in the owner has ended, or outlast a few minutes.
+    const ended = (yield* makeInvite).secret;
+    const endedCookie = cookieOf(yield* joinWith(ended, mine));
+    const endedSession = yield* sessions.verify(endedCookie.slice(endedCookie.indexOf("=") + 1));
+    yield* sessions.revoke(endedSession.sessionId);
+    assert.equal((yield* joinWith(ended, mine)).status, 400);
+    const late = (yield* makeInvite).secret;
+    assert.equal((yield* joinWith(late, mine)).status, 204);
+    yield* TestClock.adjust("11 minutes");
+    assert.equal((yield* joinWith(late, mine)).status, 400);
+
     for (const [userAgent, deviceType, route] of [
       [
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0",

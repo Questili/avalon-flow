@@ -31,6 +31,7 @@ import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { companyName } from "../work/companyProfile.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import * as People from "./AvalonPeople.ts";
+import { makeJoinAnswers } from "./joinAnswers.ts";
 
 const decodeLook = Schema.decodeUnknownEffect(AvalonInviteLook);
 // An org id, an invite id and a digest; anything near this size is not one.
@@ -170,6 +171,7 @@ export const layer = Layer.effectDiscard(
       }).pipe(Effect.catch(refusedOrFailed)),
     );
     const checkAcceptRate = makeIpRateLimiter();
+    const answerJoin = makeJoinAnswers();
     const rateLimitAccept = Effect.fn("AvalonPeopleHttp.rateLimitAccept")(function* (
       request: HttpServerRequest.HttpServerRequest,
     ) {
@@ -195,7 +197,10 @@ export const layer = Layer.effectDiscard(
         !client.userAgent || /(?:^okhttp\/|\bCFNetwork\/)/i.test(client.userAgent)
           ? "mobile"
           : client.deviceType;
-      const result = yield* people.accept({ ...parsed.value, deviceType });
+      const result = yield* answerJoin(
+        parsed.value,
+        people.accept({ ...parsed.value, deviceType }),
+      ).pipe(Effect.provideContext(avalon.services.value));
       return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
     }).pipe(Effect.catch(refusedOrFailed));
     // A phone app from before the rename asks at the old address and refuses to follow a redirect.
@@ -238,7 +243,11 @@ export const layer = Layer.effectDiscard(
         return yield* Effect.gen(function* () {
           // A browser says what it is through its user agent, not the request body.
           const deviceType = client.deviceType;
-          const result = yield* (yield* People.make).accept({ ...parsed.value, deviceType });
+          const people = yield* People.make;
+          const result = yield* answerJoin(
+            parsed.value,
+            people.accept({ ...parsed.value, deviceType }),
+          );
           return yield* HttpServerResponse.empty({
             status: 204,
             headers: { "cache-control": "no-store" },

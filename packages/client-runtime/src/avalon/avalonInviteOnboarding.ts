@@ -6,7 +6,10 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { resolveAvalonInviteTarget } from "@t3tools/shared/avalonJoinLink";
 import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -55,6 +58,19 @@ export const sendInvitesWith = (fetchFn: typeof globalThis.fetch) => {
   inviteFetch = fetchFn;
 };
 
+// Per link, what proves a repeated join comes from the device that asked first: the host gives that
+// device its first answer again if it never arrived.
+const attempts = new Map<string, string>();
+const attemptFor = Effect.fn("avalon.joinAttempt")(function* (secret: string) {
+  const known = attempts.get(secret);
+  if (known !== undefined) return known;
+  const random = yield* Effect.serviceOption(SecureRandom.SecureRandom);
+  if (Option.isNone(random)) return undefined;
+  const attempt = Hex.encode(yield* random.value.randomBytes(32));
+  attempts.set(secret, attempt);
+  return attempt;
+});
+
 /** A teammate's invite link, redeemed for a chat-only session instead of a device code. */
 export const readTarget = (pairingUrl: string | undefined) =>
   Effect.try({
@@ -85,6 +101,7 @@ function inviteTarget(pairingUrl: string | undefined) {
           ...translatableDetail(msg("The pairing details are invalid.")),
         });
       }
+      const attempt = yield* attemptFor(target.credential);
       const { accessToken } = yield* executeEnvironmentHttpRequest(
         requestUrl,
         10_000,
@@ -92,6 +109,7 @@ function inviteTarget(pairingUrl: string | undefined) {
           HttpClientRequest.bodyJsonUnsafe({
             secret: target.credential,
             ...(label ? { label: label.slice(0, 80) } : {}),
+            ...(attempt === undefined ? {} : { attempt }),
           }),
           (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk).execute,
           Effect.flatMap(HttpClientResponse.schemaBodyJson(AvalonInviteAcceptResult)),
@@ -102,6 +120,7 @@ function inviteTarget(pairingUrl: string | undefined) {
             : Effect.provideService(FetchHttpClient.Fetch, inviteFetch),
         ),
       ).pipe(Effect.mapError(mapAvalonInviteError));
+      attempts.delete(target.credential);
       return new BearerConnectionRegistration({
         ...route,
         credential: new BearerConnectionCredential({ token: accessToken }),

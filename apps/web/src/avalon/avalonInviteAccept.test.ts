@@ -4,6 +4,7 @@ import {
   acceptAvalonInvite,
   avalonInviteMayRetry,
   avalonInviteOutcome,
+  avalonJoinUnanswered,
 } from "./avalonInviteAccept";
 
 describe("avalonInviteOutcome", () => {
@@ -53,6 +54,31 @@ describe("acceptAvalonInvite", () => {
       expect(fetchMock.mock.calls.map(([, init]) => init?.redirect)).toEqual(
         Array(4).fill("manual"),
       );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("sends the same proof again until the host gives a definite answer, and never the same for another link", async () => {
+    const statuses = [502, 204, 502];
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(null, { status: statuses.shift() ?? 500 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(avalonJoinUnanswered("org.one.secret")).toBe(false);
+      expect(await acceptAvalonInvite("org.one.secret")).toBe("unreachable");
+      expect(avalonJoinUnanswered("org.one.secret")).toBe(true);
+      expect(await acceptAvalonInvite("org.one.secret", { again: true })).toBe("joined");
+      expect(avalonJoinUnanswered("org.one.secret")).toBe(false);
+      await acceptAvalonInvite("org.two.secret");
+      const [first, second, other] = fetchMock.mock.calls.map(
+        ([, init]) => JSON.parse(String(init?.body)).attempt as string,
+      );
+      expect(first).toMatch(/^[a-f0-9]{64}$/);
+      expect(second).toBe(first);
+      expect(other).not.toBe(first);
     } finally {
       vi.unstubAllGlobals();
     }

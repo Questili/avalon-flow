@@ -9,6 +9,7 @@ import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import { AVALON_JOIN_LINK_SPENT, mapAvalonInviteError } from "./avalonInviteOnboarding.ts";
 import { BearerConnectionCredential, BearerConnectionProfile } from "../connection/catalog.ts";
@@ -43,6 +44,8 @@ function layerInviteOnboarding(
   calls: Array<{ readonly url: string; readonly init: RequestInit }>,
   storage: InMemoryStorage = makeInMemoryStorage(),
   transport?: typeof fetch,
+  /** What a proxy answers to the first joins instead of the host. */
+  lostJoins: Array<number> = [],
 ) {
   const fetchFn = ((input, init = {}) => {
     const url = String(input);
@@ -60,6 +63,8 @@ function layerInviteOnboarding(
       );
     }
     if (url.endsWith(AVALON_INVITE_ACCEPT_ROUTE)) {
+      const lost = lostJoins.shift();
+      if (lost !== undefined) return Promise.resolve(new Response(null, { status: lost }));
       return Promise.resolve(
         Response.json({
           orgId: "test-team",
@@ -135,6 +140,33 @@ describe("redeeming a teammate's invite while connecting", () => {
       ).toEqual({ secret: "org.invite.secret", label: "T3 Code Test" });
     }),
   );
+
+  it.effect("joins again with the same proof when the first answer was lost", () => {
+    const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+    let made = 0;
+    return Effect.gen(function* () {
+      const link = "https://remote.example.test/avalon/invite#org.lost.secret";
+      yield* joinWith(link).pipe(Effect.flip);
+      yield* joinWith(link);
+      yield* joinWith("https://remote.example.test/avalon/invite#org.other.secret").pipe(
+        Effect.exit,
+      );
+      const proofs = calls
+        .filter(({ url }) => url.endsWith(AVALON_INVITE_ACCEPT_ROUTE))
+        .map(({ init: { body } }) =>
+          JSON.parse(body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body)),
+        )
+        .map(({ attempt }) => attempt);
+      expect(proofs.slice(0, 2)).toEqual(["01".repeat(32), "01".repeat(32)]);
+      expect(proofs.slice(2)).not.toContain(proofs[0]);
+    }).pipe(
+      Effect.provide(layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502])),
+      Effect.provideService(
+        SecureRandom.SecureRandom,
+        SecureRandom.make((size) => new Uint8Array(size).fill(++made)),
+      ),
+    );
+  });
 
   it.effect("keeps a link reader exception a typed failure and sends nothing", () => {
     const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
