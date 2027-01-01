@@ -14,7 +14,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { observeResize } from "../../lib/observeResize";
 
 const Count = (props: { readonly tab: AvalonTabLook; readonly active?: boolean }) =>
-  props.tab.count === null || props.tab.count === 0 ? null : (
+  props.tab.count === 0 ? null : (
     <span
       className={
         props.active ? "text-foreground/70 tabular-nums" : "text-muted-foreground tabular-nums"
@@ -24,9 +24,9 @@ const Count = (props: { readonly tab: AvalonTabLook; readonly active?: boolean }
     </span>
   );
 
-/** Every list and chart of a page in one row. Those past what fits a line wait under More. */
+/** Every list of a page in one row. Those past what fits a line wait under More. */
 export function EngineTabRow(props: {
-  readonly tabs: Pick<AvalonTabsLook, "lists" | "charts">;
+  readonly tabs: Pick<AvalonTabsLook, "lists">;
   readonly current: string;
   /** How many the open list holds as it is narrowed now. */
   readonly count?: number | undefined;
@@ -56,7 +56,7 @@ export function EngineTabRow(props: {
     });
   }, []);
 
-  const tabsKey = `${wide ? "w" : "n"}|${current}|${count ?? ""}|${props.tabs.lists.map((tab) => `${tab.id}:${tab.label}:${tab.count ?? ""}`).join(",")}|${props.tabs.charts.map((tab) => `${tab.id}:${tab.label}`).join(",")}`;
+  const tabsKey = `${wide ? "w" : "n"}|${current}|${count ?? ""}|${props.tabs.lists.map((tab) => `${tab.id}:${tab.label}:${tab.count}`).join(",")}`;
   const limit =
     fit !== null && fit.key === tabsKey && fit.width === rowWidth ? fit.limit : undefined;
   const row = avalonTabRow(props.tabs, current, wide ? "wide" : "narrow", limit);
@@ -72,8 +72,7 @@ export function EngineTabRow(props: {
 
   const live = (tab: AvalonTabLook) =>
     tab.id === current && count !== undefined ? { ...tab, count } : tab;
-  const said = (tab: AvalonTabLook) =>
-    tab.count === null ? tab.label : `${tab.label}, ${tab.count}`;
+  const said = (tab: AvalonTabLook) => `${tab.label}, ${tab.count}`;
   return (
     <div ref={rowRef} className="flex max-w-full min-w-0 items-center gap-1">
       <div

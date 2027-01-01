@@ -178,36 +178,71 @@ export interface AvalonFigureLook {
   readonly partly: string | null;
   /** It counts something late, and there is some now. */
   readonly late: boolean;
-  /** A bare number, as a count of records is: a list of them says it too. */
-  readonly counts: boolean;
+  /** Reading it took too long: `text` says so, and is no number. */
+  readonly stopped: boolean;
+  /** "of 12 tasks you can open", to someone whose role opens only some of them. */
+  readonly of: string | null;
   readonly from: string | null;
   readonly spoken: string;
 }
-export interface AvalonFiguresLook {
-  readonly _tag: "figures";
-  readonly id: string;
-  /** Those with something to say. `avalonCalmTotals` picks which a Space's page starts with. */
-  readonly items: ReadonlyArray<AvalonFigureLook>;
-}
 export interface AvalonBarLook {
   readonly key: string;
-  readonly label: string;
+  /** Exact, for the bar itself and a screen reader. */
   readonly text: string;
-  /** Of the largest in the block, from -1 to 1. */
+  /** Short enough to stand on the bar. */
+  readonly short: string;
+  /** Of the plot's whole height or width, from -1 to 1. */
   readonly share: number;
+  /** A count small enough to draw as that many blocks. */
+  readonly blocks: number | null;
+  /** The plot's largest, whose value is said even where there is no room for the others. */
+  readonly peak: boolean;
   readonly spoken: string;
 }
-export interface AvalonBarsLook {
-  readonly _tag: "bars";
-  readonly id: string;
-  readonly label: string;
-  /** One per figure and currency, since two currencies can't share a scale. */
+export interface AvalonPlotLook {
+  readonly key: string;
+  /** Its currency, where the chart has several: two can't share a scale. */
+  readonly label: string | null;
+  /** Months and days stand side by side; anything else is a row each, so a long name has room. */
+  readonly upright: boolean;
+  /** The most blocks any bar has, where its counts are drawn as blocks: a few need little height. */
+  readonly blocks: number | null;
+  /** How many months or days share one name's room. */
+  readonly step: number;
+  /** How much of the height lies under the line, for what is less than nothing. */
+  readonly below: number;
   readonly series: ReadonlyArray<{
     readonly name: string;
     readonly label: string;
     readonly total: string | null;
+    readonly late: boolean;
+  }>;
+  /** Each month, person or choice, with a bar for each series in order. */
+  readonly groups: ReadonlyArray<{
+    readonly key: string;
+    readonly label: string;
+    /** Whether there is room to write its label. */
+    readonly named: boolean;
     readonly bars: ReadonlyArray<AvalonBarLook>;
   }>;
+}
+export interface AvalonBarsLook {
+  readonly id: string;
+  readonly label: string;
+  /** What its name leaves out: of what, for when, and whether it is only part. */
+  readonly notes: ReadonlyArray<string>;
+  readonly plots: ReadonlyArray<AvalonPlotLook>;
+}
+/** A page's figures and charts as one panel: the number it is opened for, the others, then charts. */
+export interface AvalonPanelLook {
+  readonly _tag: "panel";
+  readonly id: string;
+  readonly lead: AvalonFigureLook | null;
+  /** In the definition's order. `avalonPanelShown` picks which a page starts with. */
+  readonly rest: ReadonlyArray<AvalonFigureLook>;
+  readonly charts: ReadonlyArray<AvalonBarsLook>;
+  /** One quiet line above it all, on how fresh it is: "Last changed by Rhea · 4 minutes ago". */
+  readonly fresh: string | null;
 }
 export interface AvalonRecordLook {
   readonly _tag: "record";
@@ -222,7 +257,7 @@ export interface AvalonRecordLook {
 }
 /**
  * A page's lists in one row, such as Mine, Team and Done: one shows at a time, under one search, and is
- * all there is below. Its charts stand behind tabs of their own at the end.
+ * all there is below.
  */
 export interface AvalonTabsLook {
   readonly _tag: "tabs";
@@ -230,13 +265,8 @@ export interface AvalonTabsLook {
   /** The list the page opens on. */
   readonly open: string;
   readonly lists: ReadonlyArray<AvalonListLook>;
-  readonly charts: ReadonlyArray<AvalonBarsLook>;
 }
-export type AvalonBlockLook =
-  | AvalonFiguresLook
-  | AvalonBarsLook
-  | AvalonRecordLook
-  | AvalonListLook;
+export type AvalonBlockLook = AvalonPanelLook | AvalonRecordLook | AvalonListLook;
 export interface AvalonPageLook {
   readonly title: string;
   /** On a record's page, under its title: what it is waiting on. */

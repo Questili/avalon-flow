@@ -3,7 +3,8 @@ import { avalonPaidMyself } from "@t3tools/client-runtime/avalon/engine/forms";
 import { AVALON_ENGINE_MAIL_COPY } from "@t3tools/client-runtime/avalon/engine/mailCopy";
 import { AvalonWait } from "../AvalonWait";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
-import { avalonCalmTotals, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
+import { avalonPanelShown } from "@t3tools/client-runtime/avalon/engine/panel";
+import { avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import { AVALON_SPACE_COPY } from "@t3tools/client-runtime/avalon/avalonSpace";
 import {
   AVALON_PRINT_COPY,
@@ -69,12 +70,13 @@ import { ACTION_ICONS } from "../avalonActionIcons";
 import { AddButton } from "../space/AddButton";
 import { SpaceCanvas, SpacePane } from "../space/SpaceCanvas";
 import { SPACE_CANVAS, SPACE_VARS, SpaceRowSkeletons } from "../space/surfaces";
-import { EngineBars, EngineFigures, EngineKey, EngineMore, EngineStands } from "./EngineBlocks";
+import { EngineKey, EngineMore, EngineStands } from "./EngineBlocks";
 import { enginePageAhead } from "./engineAhead";
 import { useEngineKit, withEngineTick } from "./engineDrawn";
 import type { EngineHost, EngineOpening } from "./engineHost";
 import { EngineList, type EngineTabs } from "./EngineList";
 import { EnginePlaceTabs, type EnginePlaceBar } from "./EnginePlace";
+import { EnginePanel } from "./EnginePanel";
 import { EnginePinDialog } from "./EnginePin";
 import { EnginePrintDialog, useAvalonSendPage } from "./EnginePrint";
 import {
@@ -86,7 +88,6 @@ import {
 import { EngineRecordFields } from "./EngineRecord";
 import { EngineShortList, EngineStackSearch } from "./EngineStack";
 import { EngineStream, useEngineStream } from "./EngineStream";
-import { EngineTabRow } from "./EngineTabRow";
 import { useEngineActs } from "./useEngineActs";
 import { useAvalonPageTitle } from "../avalonPageTitle";
 import { toastAvalonDone } from "../avalonUndoToast";
@@ -326,12 +327,11 @@ function useEngineScreen(
     0,
   );
   const searching = searches > 0;
-  const calm = avalonCalmTotals(whole, searching);
-  const look = allTotals && !searching ? whole : calm.look;
+  const { held, look } = avalonPanelShown(whole, { all: allTotals, searching });
   const own = page.blocks.filter((one) => one._tag === "list");
   const said = new Set(
     look.blocks.flatMap((one) =>
-      one._tag === "figures" ? one.items.flatMap(({ text }) => text ?? []) : [],
+      one._tag === "panel" ? [one.lead, ...one.rest].flatMap((each) => each?.text ?? []) : [],
     ),
   );
   const kit = useEngineKit(host, openId);
@@ -430,12 +430,8 @@ function useEngineScreen(
   );
   const draw = (block: AvalonBlockLook | AvalonTabsLook, narrow: boolean): React.ReactNode => {
     switch (block._tag) {
-      case "figures":
-        return <EngineFigures key={block.id} look={block} />;
-      case "bars": {
-        const raw = page.blocks.find((one) => one._tag === "bars" && one.id === block.id);
-        return raw?._tag === "bars" ? <EngineBars key={block.id} block={raw} /> : null;
-      }
+      case "panel":
+        return <EnginePanel key={block.id} look={block} />;
       case "record":
         return (
           <EngineRecordFields
@@ -465,20 +461,7 @@ function useEngineScreen(
         ) : (
           list(block, narrow, block.id)
         );
-      case "tabs": {
-        const chart = tabs.chart(block);
-        if (chart !== undefined)
-          return (
-            <div key={chart.id} className="flex min-w-0 flex-col gap-3">
-              <EngineTabRow
-                tabs={block}
-                current={chart.id}
-                narrow={narrow}
-                onPick={(id) => tabs.pick(block.id, id)}
-              />
-              {draw(chart, narrow)}
-            </div>
-          );
+      case "tabs":
         return list(tabs.shown(block), narrow, block.id, {
           row: block,
           pick: (id, { search }) => {
@@ -486,7 +469,6 @@ function useEngineScreen(
             setWords(search === undefined ? undefined : { list: id, start: { search } });
           },
         });
-      }
     }
   };
   return {
@@ -499,7 +481,7 @@ function useEngineScreen(
     places: alone.length > 0 ? alone : every,
     /** Several lists stand under each other, each with its first rows. */
     short,
-    totals: calm.held === 0 ? undefined : { all: allTotals, show: setAllTotals },
+    totals: held === 0 ? undefined : { all: allTotals, show: setAllTotals },
     /** Back to all of the page, while one of its lists is all there is. */
     leave: alone.length > 0 ? () => setOpened(null) : null,
   };

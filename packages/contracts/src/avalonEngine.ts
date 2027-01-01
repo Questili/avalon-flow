@@ -257,6 +257,8 @@ export const AvalonEngineFigure = Schema.Struct({
   late: Schema.optional(Schema.Boolean),
   /** This person opens records it leaves out: what it adds up is hidden from them there. */
   partly: Schema.optional(Schema.Boolean),
+  /** Their role opens only some of these records: how many, as "12 tasks". */
+  of: Schema.optional(Words),
 });
 export type AvalonEngineFigure = typeof AvalonEngineFigure.Type;
 
@@ -389,6 +391,13 @@ export const AvalonEnginePageView = Schema.Struct({
     }),
   ),
   blocks: Schema.Array(AvalonEngineBlockView),
+  /** The newest change to what this page's figures and lists are about, as far as this person may read it. */
+  changed: Schema.optional(
+    Schema.Struct({
+      at: NonNegativeInt,
+      by: Schema.optional(Schema.Struct({ id: Schema.String, name: Words })),
+    }),
+  ),
   /** This Space's own page, while it holds no record this person may see. */
   unused: Schema.optional(Schema.Boolean),
 });

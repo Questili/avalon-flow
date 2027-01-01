@@ -51,11 +51,8 @@ import {
   avalonUnused,
   spaceLook,
 } from "@t3tools/client-runtime/avalon/engine/spaceLook";
-import {
-  avalonCalmTotals,
-  avalonShortList,
-  avalonStack,
-} from "@t3tools/client-runtime/avalon/engine/stack";
+import { avalonPanelShown } from "@t3tools/client-runtime/avalon/engine/panel";
+import { avalonShortList, avalonStack } from "@t3tools/client-runtime/avalon/engine/stack";
 import {
   useAvalonPageTabs,
   type AvalonLanded,
@@ -81,6 +78,7 @@ import {
   type AvalonBarChoice,
   type AvalonBarMenu,
 } from "../components/avalonMenus";
+import { AvalonPanel } from "../components/AvalonPanel";
 import { Button } from "../../../components/ui/Button";
 import { Chip } from "../../../components/ui/Chip";
 import * as Dialog from "../../../components/ui/Dialog";
@@ -107,9 +105,9 @@ import { useAvalonBottomInset } from "../components/AvalonScrollView";
 import { avalonOverlayBottom, avalonTabFoot, useAvalonTab } from "../components/AvalonTab";
 import { useAvalonTextGrows } from "../components/avalonTextGrows";
 import { avalonHaptics } from "../avalonHaptics";
-import { EngineBars, EngineFigures, EngineHead, EngineRecord } from "./EngineBlocks";
+import { EngineHead, EngineRecord } from "./EngineBlocks";
 import { useAvalonSendPage } from "./EnginePrint";
-import { EngineListHead, EngineTabRow } from "./EngineListHead";
+import { EngineListHead } from "./EngineListHead";
 import { engineListMenu, engineListMenus, type EngineListAsk } from "./engineListMenu";
 import { EngineFilterSheet, EngineLinkFilterSheet, EngineViewSheet } from "./EngineListSheets";
 import {
@@ -368,8 +366,7 @@ function Page(
   });
   const whole = isShort ? plain : read;
   const searching = typed.trim() !== "";
-  const calm = avalonCalmTotals(whole, searching);
-  const newestLook = allTotals && !searching ? whole : calm.look;
+  const { held, look: newestLook } = avalonPanelShown(whole, { all: allTotals, searching });
   const tabs = useAvalonPageTabs(newestLook, page.seq, props.landed ?? null, stacked);
   const alone = newestLook.blocks.find((block) => block._tag === "list" && block.id === opened);
   const can = stacked && alone?._tag === "list" ? avalonTabActs(newestLook.can, alone) : tabs.can;
@@ -828,7 +825,7 @@ function Page(
   ];
   // A Space's page is mostly looked through, and a record's is mostly acted on.
   const totalItems: ReadonlyArray<AvalonBarAct> =
-    calm.held === 0 || unused !== null
+    held === 0 || unused !== null
       ? []
       : [
           {
@@ -902,11 +899,7 @@ function Page(
         );
       case "block": {
         const block = look.blocks[item.at];
-        if (block?._tag === "figures") return <EngineFigures figures={block} />;
-        if (block?._tag === "bars") {
-          const raw = page.blocks.find((one) => one._tag === "bars" && one.id === block.id);
-          return raw?._tag === "bars" ? <EngineBars block={raw} look={block} /> : null;
-        }
+        if (block?._tag === "panel") return <AvalonPanel look={block} />;
         if (block?._tag !== "record") return null;
         const edit = fixed
           ? undefined
@@ -932,8 +925,6 @@ function Page(
           />
         );
       }
-      case "tabs":
-        return <EngineTabRow tabs={item.tabs} open={item.open} onTab={tabs.pick} />;
       case "head": {
         const state = lists.get(item.list.id);
         if (state === undefined) return null;
@@ -1169,7 +1160,7 @@ function Page(
   const last = items.at(-1);
   const said = new Set(
     look.blocks.flatMap((block) =>
-      block._tag === "figures" ? block.items.flatMap(({ text }) => text ?? []) : [],
+      block._tag === "panel" ? [block.lead, ...block.rest].flatMap((one) => one?.text ?? []) : [],
     ),
   );
   const foot = last?.kind === "add" ? items.at(-2) : last;
@@ -1297,7 +1288,7 @@ function Page(
               renderItem={({ item, index }) => (
                 <View
                   className={
-                    index === 0 && (item.kind === "head" || item.kind === "tabs")
+                    index === 0 && item.kind === "head"
                       ? stacked && opened === null
                         ? "px-4 pb-2 pt-3"
                         : "px-4 pb-2"
@@ -1485,5 +1476,4 @@ const SPACING: Record<EngineItem["kind"], string> = {
   add: "px-4",
   found: "px-4",
   foot: "px-4 pt-3",
-  tabs: "px-4 pb-2 pt-6",
 };

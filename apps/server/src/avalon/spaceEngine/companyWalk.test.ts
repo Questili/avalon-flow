@@ -389,7 +389,13 @@ const walk = Effect.fnUntraced(function* (seed: number) {
         if (odds(0.5)) continue;
         const view = yield* inBoth(
           `home ${person} ${space}`,
-          engine((the) => the.page(as(person), { orgId, space })),
+          // A preview keeps no log, so only the live page says when it last changed.
+          engine((the) =>
+            Effect.map(
+              the.page(as(person), { orgId, space }),
+              ({ changed: _changed, ...page }) => page,
+            ),
+          ),
         );
         shown(`home ${space}`, view);
         for (const block of view.ok?.blocks ?? []) {

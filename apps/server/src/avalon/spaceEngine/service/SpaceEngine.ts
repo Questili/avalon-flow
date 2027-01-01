@@ -60,6 +60,7 @@ import { addedTo, SOME_STAY, toldOf } from "./told.ts";
 import { peopleNames } from "../store/titles.ts";
 import { beaten } from "../history/beaten.ts";
 import { overtaken } from "../history/overtaken.ts";
+import { lastChange } from "../history/recent.ts";
 import { makeSpaceHistory } from "../history/service.ts";
 import { countryBeforeAmounts } from "./companyFacts.ts";
 import { isPausedFor, type Drawing } from "./lists.ts";
@@ -321,6 +322,22 @@ export const askerIn = Effect.fn("SpaceEngine.askerIn")(function* (
   } satisfies SpaceAsker;
 });
 
+/** A page with numbers on it says how fresh they are. */
+const withLastChange = Effect.fnUntraced(function* (one: SpaceAsker, view: AvalonEnginePageView) {
+  if (!view.blocks.some((block) => block._tag === "figures" || block._tag === "bars")) return view;
+  const kinds = [
+    ...view.space.kinds.map((kind) => kind.kind),
+    ...view.blocks.flatMap((block) => (block._tag === "list" ? [block.kind] : [])),
+  ];
+  const changed = yield* lastChange({
+    orgId: one.orgId,
+    who: one.who,
+    kinds: [...new Set(kinds)],
+    seq: view.seq,
+  });
+  return changed === undefined ? view : { ...view, changed };
+});
+
 const make = Effect.gen(function* () {
   const store = yield* SpaceRecords;
   const sql = yield* SqlClient.SqlClient;
@@ -348,6 +365,7 @@ const make = Effect.gen(function* () {
       const drawn = drawPage(one, input).pipe(
         Effect.flatMap(theirs),
         Effect.flatMap((view) => withUnasked(one, view)),
+        Effect.flatMap((view) => withLastChange(one, view)),
       );
       return yield* withReadSession(sql, one.org, drawn).pipe(onScreen(input));
     },
