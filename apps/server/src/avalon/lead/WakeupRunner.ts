@@ -390,6 +390,8 @@ const make = Effect.gen(function* () {
     readonly agentId: AvalonAgentId;
     readonly wakeupId: AvalonWakeupId;
   }) => (Option.isSome(bridge) ? bridge.value.end(row) : Effect.void);
+  /** The account each running turn was started on: background work and a fallback use another. */
+  const accounts = new Map<AvalonWakeupId, string>();
   const finishWakeup = Effect.fn("WakeupRunner.finishWakeup")(function* (
     row: typeof RunningRow.Type,
     // `stopped`: Stop all agents cut off a turn that had acted. It ends as a person's stop does,
@@ -428,6 +430,8 @@ const make = Effect.gen(function* () {
       quiet = true;
     }
     const resetAt = providerResetAt(failure);
+    const account = accounts.get(row.wakeupId);
+    accounts.delete(row.wakeupId);
     // Most provider failures pass within seconds, so the quick tries come before the wait.
     const [tried] =
       cause === "unreachable"
@@ -548,6 +552,7 @@ const make = Effect.gen(function* () {
           eventIds: held.length > 0 ? held : claimed,
           detail: troubleDetail(failure),
           resetAt,
+          account,
         });
     }
     // A hand-off's answer goes back to who asked.
@@ -2788,6 +2793,7 @@ const make = Effect.gen(function* () {
               ),
               problemOf,
             });
+            accounts.set(wakeupId, modelSelection.instanceId);
             // Provisioning refuses these too; a row written another way still never launches.
             const wrongProvider = leadProviderProblem(hostSettings, modelSelection, devServer);
             if (wrongProvider !== undefined)

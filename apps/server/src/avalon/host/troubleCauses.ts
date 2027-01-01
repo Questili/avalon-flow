@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
 
-import { setupFailure } from "../reply/classify.ts";
+import { outOfCredit, setupFailure } from "../reply/classify.ts";
 
 // ENOSPC and EDQUOT as Node reports them on Linux; an errno Node has no name for keeps only the number.
 const SPACE_ERRNOS: ReadonlySet<unknown> = new Set([-28, -122]);
@@ -78,6 +78,7 @@ const isProviderFailure = (value: object): value is OrchestrationV2ProviderFailu
 
 const ofProvider = (failure: OrchestrationV2ProviderFailure): AvalonTroubleCause | undefined => {
   if (SPACE_TEXT.test(failure.message)) return "space";
+  if (outOfCredit(failure)) return "no_credit";
   const setup = setupFailure(failure);
   if (setup !== null) return setup;
   if (failure.class === "usage_limit") return "usage_limit";
@@ -143,6 +144,7 @@ export const HELD_CAUSES: ReadonlySet<AvalonTroubleCause> = new Set([
   "space",
   "signin",
   "company_key",
+  "no_credit",
   "access",
   "model",
   "program",

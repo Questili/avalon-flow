@@ -203,6 +203,8 @@ plans the same way. Once a second person is in the company, the agents need the 
   [Gemini](https://ai.google.dev/gemini-api/docs/pricing). You can set a spending limit there.
 - **Until there is a key:** chats and Spaces carry on. The agents' work waits, a notice tells the owner,
   and it runs by itself once the key is added.
+- **If the key runs out of credit,** or reaches the spending limit you set, a notice says so. **Add credit**
+  opens the provider's billing page. The work waits and runs within 15 minutes of credit being added.
 - **If your team was already on a plan** when this arrived, nothing stops. The owner gets one notice
   asking for a key.
 - **If it's only you again,** you can go back to your plan.

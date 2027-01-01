@@ -21,12 +21,14 @@ import {
 /**
  * Why an agent's turn could not run, read by the server from the error itself, never from a
  * model's words. `signin`, `access`, `model` and `program` are `setupFailure`'s; `backup` is no
- * recent good backup; `company_key` is a team whose agents are on one person's plan.
+ * recent good backup; `company_key` is a team whose agents are on one person's plan; `no_credit`
+ * is an account paid by use that is out of money.
  */
 export const AvalonTroubleCause = Schema.Literals([
   "space",
   "signin",
   "company_key",
+  "no_credit",
   "access",
   "model",
   "program",
@@ -46,6 +48,7 @@ export const AvalonTroubleAction = Schema.Literals([
   "free_space",
   "retry",
   "sign_in",
+  "open_billing",
   "open_agent",
   "open_daily_limit",
   "open_connection",
@@ -101,6 +104,8 @@ export const AvalonHostTroubleCard = Schema.Struct({
   held: Schema.optionalKey(
     Schema.Array(AvalonTrimmedText.check(Schema.isMaxLength(200))).check(Schema.isMaxLength(500)),
   ),
+  /** The provider's own page for adding credit, from our table and never from its words. */
+  billingUrl: Schema.optionalKey(AvalonText.check(Schema.isMaxLength(200))),
   closed: Schema.NullOr(Schema.Struct({ at: IsoDateTime, ran: NonNegativeInt })),
 });
 export type AvalonHostTroubleCard = typeof AvalonHostTroubleCard.Type;
@@ -120,6 +125,7 @@ export const AVALON_TROUBLE_WHY: Readonly<Record<AvalonTroubleCause, string>> = 
   space: "Avalon Flow's computer ran out of space",
   signin: "its AI account is signed out",
   company_key: "a team's agents need the company's own AI key",
+  no_credit: "its AI account is out of credit",
   access: "its AI account can't use the model it's set to use",
   model: "its AI account doesn't offer the model it's set to use",
   program: "Avalon Flow couldn't run its AI program",
@@ -186,7 +192,14 @@ export function avalonTroubleWords(
 
 type TroubleFacts = Pick<
   AvalonHostTroubleCard,
-  "cause" | "count" | "resetAt" | "using" | "connection" | "backupConfigured" | "lastGoodAt"
+  | "cause"
+  | "count"
+  | "resetAt"
+  | "using"
+  | "connection"
+  | "backupConfigured"
+  | "lastGoodAt"
+  | "billingUrl"
 > & { readonly agents: ReadonlyArray<{ readonly name: string }> };
 interface TroubleWords {
   readonly what: string;
@@ -219,6 +232,12 @@ function wordsByCause(card: TroubleFacts, at: (iso: string) => string): TroubleW
         doing: `Avalon Flow keeps ${turns(card.count)} and runs ${them(card.count)} once you add a key. Chats and Spaces carry on.`,
         actions: ["sign_in", "retry"],
         actionLabels: { sign_in: "Add a key" },
+      };
+    case "no_credit":
+      return {
+        what: `The AI account behind ${who} is out of credit, or reached the spending limit set with the provider.`,
+        doing: `Avalon Flow keeps ${turns(card.count)} and runs ${them(card.count)} within 15 minutes of credit being added. Try again runs ${them(card.count)} at once.`,
+        actions: card.billingUrl === undefined ? ["retry"] : ["open_billing", "retry"],
       };
     case "access":
       return {
@@ -328,6 +347,7 @@ export const AVALON_TROUBLE_ACTION_LABELS: Readonly<Record<AvalonTroubleAction, 
   free_space: "Free up space now",
   retry: "Try again",
   sign_in: "Sign in again",
+  open_billing: "Add credit",
   open_agent: "Open agent",
   open_daily_limit: "Open Daily limit",
   open_connection: "Open connection",

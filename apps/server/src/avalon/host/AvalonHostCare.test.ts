@@ -74,6 +74,35 @@ describe("AvalonHostCare", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
+  it.effect("links an account out of credit to the page of the provider the turn ran on", () =>
+    Effect.gen(function* () {
+      const { orgId, agentId } = (yield* Provision.create({
+        creator: owner,
+        name: "Chief of staff",
+        domain: "chief-of-staff",
+        charter: "",
+        model: { instanceId: ProviderInstanceId.make("claudeAgent"), model: "claude-opus-4-6" },
+      })).lead;
+      const care = yield* HostCare.AvalonHostCare;
+      const link = Effect.map(
+        care.status(orgId),
+        ({ agents }) => agents.troubles[0]?.card.billingUrl,
+      );
+      const noCredit = (account?: string) =>
+        care.failed({
+          orgId,
+          agentId,
+          cause: "no_credit",
+          eventIds: [AvalonEventId.make("no-credit")],
+          account,
+        });
+      yield* noCredit();
+      assert.strictEqual(yield* link, "https://platform.claude.com/settings/billing");
+      yield* noCredit("codex");
+      assert.strictEqual(yield* link, "https://platform.openai.com/settings/organization/billing");
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("keeps skipped unreadable work out of an agent's recovery until someone tries it", () =>
     Effect.gen(function* () {
       const { orgId, agentId, ownerChatId } = (yield* Provision.create({

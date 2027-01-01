@@ -975,6 +975,46 @@ describe("troubleCause", () => {
         }),
         "unknown",
       ],
+      // Out of credit, in each provider's own words: Claude Code, Codex, Gemini, OpenCode.
+      ...(
+        [
+          ["provider_error", "Claude Code: Credit balance is too low", "api_error_400"],
+          [
+            "usage_limit",
+            "Quota exceeded. Check your plan and billing details.",
+            "usageLimitExceeded",
+          ],
+          ["usage_limit", "Project spend limit reached", "project_spend_limit_exceeded"],
+          [
+            "usage_limit",
+            "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billing.",
+            null,
+          ],
+          ["provider_error", "Payment required", "402"],
+          [
+            "provider_error",
+            "Insufficient balance. Manage your billing here: https://x.example",
+            null,
+          ],
+        ] as const
+      ).map(
+        ([failed, message, code]) =>
+          [provider({ class: failed, message, code }), "no_credit"] as const,
+      ),
+      // A plan's own limit, and Gemini's rate limit, which pass by themselves.
+      [
+        provider({ class: "usage_limit", message: "You've hit your usage limit.", code: null }),
+        "usage_limit",
+      ],
+      [
+        provider({
+          class: "usage_limit",
+          message:
+            "You exceeded your current quota, please check your plan and billing details. Quota exceeded for metric: requests, limit: 20. Please retry in 31.2s.",
+          code: "429",
+        }),
+        "usage_limit",
+      ],
       [null, "unknown"],
     ];
     for (const [failure, cause] of cases) assert.strictEqual(troubleCause(failure), cause);

@@ -105,6 +105,9 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
         return void run(action, () => backUp(query), avalonBackUpLine);
       case "sign_in":
         return openAvalonAiAccounts(router.history, view.instanceId ?? undefined);
+      case "open_billing":
+        // Drawn as a link below, so it opens like any other.
+        return;
       case "open_agent":
         if (view.agentId === null) return;
         // Within Settings the agent opens in its own section; over a chat, as the chat's sheet.
@@ -144,7 +147,9 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
       size={action === main ? "sm" : "xs"}
       variant={action === main ? "default" : "outline"}
       disabled={busy !== null}
-      onClick={() => tap(action.action)}
+      {...(action.action === "open_billing" && view.billingUrl !== null
+        ? { render: <a href={view.billingUrl} target="_blank" rel="noreferrer noopener" /> }
+        : { onClick: () => tap(action.action) })}
     >
       {busy === action.action
         ? (busyLabel[action.action] ?? action.label)

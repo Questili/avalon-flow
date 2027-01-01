@@ -11,12 +11,14 @@ const phone = vi.hoisted(() => ({
   canAct: true,
   managesProviders: true,
   navigate: vi.fn(),
+  openUrl: vi.fn(),
   copied: [] as Array<string>,
   copySucceeds: true,
 }));
 
 vi.mock("react-native", () => ({
   View: ({ children }: Props) => <div>{children}</div>,
+  Linking: { openURL: phone.openUrl },
 }));
 vi.mock("@effect/atom-react", () => ({ useAtomValue: () => phone.canAct }));
 vi.mock("@react-navigation/native", () => ({
@@ -124,6 +126,13 @@ it("offers Copy details to a reader who can't act on the host, and none without 
   using screen = card({ cause: "unreachable" });
   const labels = [...screen.container.querySelectorAll("button")].map((b) => b.textContent);
   expect(labels).toEqual(["Try again"]);
+});
+
+it("opens the provider's billing page when an account is out of credit", () => {
+  const billingUrl = "https://platform.claude.com/settings/billing";
+  using screen = card({ cause: "no_credit", billingUrl });
+  act(() => screen.container.querySelector("button")!.click());
+  expect(phone.openUrl).toHaveBeenCalledWith(billingUrl);
 });
 
 it("opens AI accounts for sign-in only when permitted", () => {
