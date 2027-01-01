@@ -422,7 +422,13 @@ const sameZone = (a: string, b: string) => {
   }
 };
 
-/** "Weekdays at 8:00 AM", read in the owner's zone, which is named when this device is elsewhere. */
+/** " (India Standard Time)" after a time on the schedule's clock, where this device's reads otherwise. */
+const clockNote = (zone: string, timeZone: string | undefined) =>
+  sameZone(timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone, zone)
+    ? ""
+    : ` (${avalonZoneLabel(zone)})`;
+
+/** "Weekdays at 8:00 AM", on the schedule's own clock, as every time on its card is. */
 function scheduleLine(
   every: AvalonScheduledTaskCard["every"],
   ownerZone: string,
@@ -430,17 +436,15 @@ function scheduleLine(
   around: boolean | undefined,
   resolve: M,
 ) {
-  const deviceZone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const zone = sameZone(deviceZone, ownerZone) ? "" : ` (${avalonZoneLabel(ownerZone)})`;
-  return `${avalonScheduledTimes(every, around, resolve)}${zone}.`;
+  return `${avalonScheduledTimes(every, around, resolve)}${clockNote(ownerZone, timeZone)}.`;
 }
 
 function lastRunLine(
   run: NonNullable<AvalonScheduledTaskCard["lastRun"]>,
-  timeZone: string | undefined,
+  timeText: (ms: number) => string,
   resolve: M,
 ) {
-  const at = formatAvalonDeferralTime(Date.parse(run.at), timeZone);
+  const at = timeText(Date.parse(run.at));
   const note = run.note === undefined ? "" : clamp(run.note, 280);
   switch (run.status) {
     case "running":
@@ -471,6 +475,8 @@ export function avalonScheduledTaskCardView(
   const card = decoded.value;
   const title = clamp(card.title, 200) || "This scheduled task";
   const open = widget.closedAt === null && card.status !== "deleted";
+  const timeText = (ms: number) =>
+    `${formatAvalonDeferralTime(ms, card.timeZone)}${clockNote(card.timeZone, timeZone)}`;
   // A loose one fires somewhere in a window: its stored next run is only the window's start.
   const nextMs =
     card.nextRunAt === null || card.around === true ? null : Date.parse(card.nextRunAt);
@@ -479,10 +485,8 @@ export function avalonScheduledTaskCardView(
     : [
         scheduleLine(card.every, card.timeZone, timeZone, card.around, resolve),
         ...(card.status === "paused" ? [card.pauseNote ?? "Paused."] : []),
-        ...(card.status === "active" && nextMs !== null
-          ? [`Next run ${formatAvalonDeferralTime(nextMs, timeZone)}.`]
-          : []),
-        ...(card.lastRun === null ? [] : [lastRunLine(card.lastRun, timeZone, resolve)]),
+        ...(card.status === "active" && nextMs !== null ? [`Next run ${timeText(nextMs)}.`] : []),
+        ...(card.lastRun === null ? [] : [lastRunLine(card.lastRun, timeText, resolve)]),
         ...((card.overlapSkipped ?? 0) > 1
           ? [`Skipped ${card.overlapSkipped} runs in a row.`]
           : []),

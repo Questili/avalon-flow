@@ -3846,6 +3846,54 @@ it.effect(
   },
 );
 
+it.effect("a one-off's card follows its pause, resume, delete and restart in Scheduled", () => {
+  const followUp = makeDeferral("def-1", { said_by: "meera" });
+  const id = scheduledId("once", "def-1");
+  return Effect.gen(function* () {
+    yield* setup();
+    const service = yield* Scheduled.AvalonScheduled;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('partner', ${orgId}, 'partner', 'partner', 'co_owner', 0),
+        ('meera', ${orgId}, 'meera', 'Meera', 'member', 0)`;
+    const as = (personId: string) =>
+      ({ _tag: "person", orgId, personId: AvalonPersonId.make(personId) }) as const;
+    yield* (yield* TriggerService.AvalonTriggerService).syncItem(followUp);
+    yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('member-meera', ${orgId}, 'chat-a', 'person', 'meera', 'member',
+        '2026-11-07T00:00:00.000Z')`;
+    assert.notProperty(yield* cardOf("def-1"), "paused");
+
+    // The owner pauses Meera's: her card says so and by whom, but not the note.
+    yield* service.pause(ownerCaller, { orgId, id, note: "Invented private note" });
+    const [owner] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
+      WHERE org_id = ${orgId} AND person_id = ${ownerCaller.personId}`;
+    const held = { by: { personId: ownerCaller.personId, name: owner!.name } };
+    const paused = yield* cardOf("def-1");
+    assert.deepStrictEqual(paused.paused, held);
+    assert.notInclude(JSON.stringify(paused), "Invented private note");
+    assert.deepStrictEqual(paused.actions, ["undo"]);
+    yield* service.resume(ownerCaller, { orgId, id });
+    assert.notProperty(yield* cardOf("def-1"), "paused");
+
+    // Delete promises Start again only to those its card will offer it.
+    const startsAgain = Effect.fn("test.startsAgain")(function* (personId: string) {
+      return (yield* service.get(as(personId), { orgId, id })).item.startsAgain;
+    });
+    assert.isTrue(yield* startsAgain("meera"));
+    assert.isTrue(yield* startsAgain(ownerCaller.personId));
+    assert.isUndefined(yield* startsAgain("partner"));
+
+    // Restarted by someone who can't lift the owner's pause, it stays paused and says so.
+    yield* service.pause(ownerCaller, { orgId, id });
+    yield* service.delete(as("meera"), { orgId, id });
+    assert.deepInclude(yield* cardOf("def-1"), { closed: "cancelled", actions: ["start_again"] });
+    assert.equal(outcome(yield* tap("start_again", "meera")), "ok");
+    assert.deepStrictEqual((yield* cardOf("def-1")).paused, held);
+  }).pipe(Effect.provide(withScheduled([followUp])));
+});
+
 it.effect(
   "an armed follow-up keeps the event it was set from, so its due turn can name who set it",
   () => {

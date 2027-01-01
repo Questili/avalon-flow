@@ -561,7 +561,11 @@ function ScheduledItem(
         </SheetPopup>
       )}
       <AvalonConfirm
-        ask={asking === "delete" ? { ...avalonScheduledDeleteAsk(m), destructive: true } : null}
+        ask={
+          asking === "delete"
+            ? { ...avalonScheduledDeleteAsk(m, detail?.item), destructive: true }
+            : null
+        }
         onConfirm={() => void act(run.delete, m(AVALON_SCHEDULED.deleted), true)}
         onClose={() => setAsking(null)}
       />

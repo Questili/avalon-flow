@@ -36,6 +36,7 @@ import * as Repository from "../chat/AvalonChatRepository.ts";
 import * as AvalonEventQueue from "../lead/AvalonEventQueue.ts";
 import * as AvalonLevels from "../lead/AvalonLevels.ts";
 import { cardAudience } from "../lead/LeadDelivery.ts";
+import { projectOncePause } from "../scheduled/cardState.ts";
 import { decidersIn, trackDecision } from "./deferralDecision.ts";
 import { type DeferralSource, askerOf, firingOrigin } from "./deferralOrigin.ts";
 import { settleStandingReminder } from "./standingReminder.ts";
@@ -333,6 +334,8 @@ export const deferralLead = Effect.fn("Deferrals.lead")(function* (
 });
 
 /** Code posts deferral cards, never the model. */
+const decodeOpenCard = Schema.decodeUnknownOption(AvalonDeferralCard);
+
 export const makeDeferralCards = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const repo = yield* Repository.AvalonChatRepository;
@@ -376,6 +379,7 @@ export const makeDeferralCards = Effect.gen(function* () {
         if (own !== null && own !== asker.personId) state = { ...state, askedBy: asker };
       }
     }
+    state = yield* projectOncePause(sql, orgId, state);
     const at = iso(input.now);
     // Only a card that asks waits for anyone: Home and its notice follow this.
     const awaiting =
@@ -495,7 +499,28 @@ export const makeDeferralCards = Effect.gen(function* () {
     yield* track(widget, at);
     yield* publish({ type: "widget.updated", orgId, widget });
   });
-  return { write, close, publish };
+  /** Redraws an item's open card after it was paused or resumed in Scheduled. */
+  const repause = Effect.fn("Deferrals.repauseCard")(function* (input: {
+    readonly orgId: AvalonOrgId;
+    readonly itemId: AvalonMemoryItemId;
+    readonly now: number;
+  }) {
+    const { orgId, itemId } = input;
+    const widgetId = AvalonWidgetId.make(deferralWidgetId(orgId, itemId));
+    const existing = yield* repo.getWidget({ orgId, widgetId });
+    if (Option.isNone(existing) || existing.value.closedAt !== null) return;
+    const card = decodeOpenCard(existing.value.state);
+    if (Option.isNone(card) || card.value.phase !== undefined) return;
+    const widget = yield* repo.updateWidget({
+      ...existing.value,
+      audience: cardAudience(card.value, "chat"),
+      state: yield* projectOncePause(sql, orgId, card.value),
+      expectedRevision: existing.value.revision,
+      updatedAt: iso(input.now),
+    });
+    yield* publish({ type: "widget.updated", orgId, widget });
+  });
+  return { write, close, repause, publish };
 });
 
 export const hex = (value: string) =>

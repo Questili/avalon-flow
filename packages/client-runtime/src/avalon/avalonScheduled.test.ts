@@ -19,6 +19,7 @@ import {
   avalonScheduledAllowance,
   avalonScheduledCheckInId,
   avalonScheduledWithCheckIn,
+  avalonScheduledDeleteAsk,
   avalonScheduledDraft,
   avalonScheduledDraftProblem,
   avalonScheduledEditInput,
@@ -328,6 +329,13 @@ describe("Scheduled edit", () => {
 });
 
 describe("Scheduled on web and phone", () => {
+  it("says what Delete leaves: a card that can start it again, or nothing", () => {
+    expect(avalonScheduledDeleteAsk().detail).toMatch(/^It stops for good\./);
+    expect(avalonScheduledDeleteAsk(undefined, { startsAgain: true }).detail).toBe(
+      "It won't happen. You can start it again from its card in chat.",
+    );
+  });
+
   it("offers Everyone's where the host says so, and keeps it on its own page after a refusal", () => {
     expect(avalonScheduledOffersEveryone({ canListEveryone: true }, "mine")).toBe(true);
     expect(avalonScheduledOffersEveryone({ canListEveryone: false }, "mine")).toBe(false);

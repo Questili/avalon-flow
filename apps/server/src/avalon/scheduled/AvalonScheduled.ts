@@ -7,6 +7,7 @@ import {
   AvalonChatId,
   AvalonMessageId,
   AvalonPersonId,
+  type AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
 import type {
@@ -290,6 +291,7 @@ const make = Effect.gen(function* () {
                     },
             },
           }),
+      ...(row.startsAgain === 1 ? { startsAgain: true as const } : {}),
       agent:
         row.agentId === null || row.agentName === null
           ? null
@@ -412,6 +414,9 @@ const make = Effect.gen(function* () {
     return { item: yield* present(zone, row, viewer, runs[0] ?? null), words: row.words, runs };
   }, Effect.catch(asChatError));
 
+  const repauseCard = (orgId: AvalonOrgId, itemId: string, now: number) =>
+    deferralCards.repause({ orgId, itemId: AvalonMemoryItemId.make(itemId), now });
+
   const pause = Effect.fn("AvalonScheduled.pause")(
     function* (actor: PersonIdentity, input: AvalonScheduledPause) {
       const { row, viewer, can } = yield* lookup(actor, input);
@@ -429,8 +434,8 @@ const make = Effect.gen(function* () {
         ${avalonOwnerLevel(viewer.access) && row.ownerId !== viewer.personId ? 1 : 0}, ${input.note ?? null})
       ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at,
         paused_by = excluded.paused_by, paused_by_owner = excluded.paused_by_owner, note = excluded.note`;
-      if (row.kind !== "once")
-        yield* updateScheduleCard(cards, input.orgId, row.itemId, now, pausedCard);
+      if (row.kind === "once") yield* repauseCard(input.orgId, row.itemId, now);
+      else yield* updateScheduleCard(cards, input.orgId, row.itemId, now, pausedCard);
       yield* scheduledMoved(input.orgId);
     },
     sql.withTransaction,
@@ -454,7 +459,8 @@ const make = Effect.gen(function* () {
       }
       const now = yield* Clock.currentTimeMillis;
       const next = yield* resumeSchedule(sql, input.orgId, row, now);
-      if (row.kind !== "once")
+      if (row.kind === "once") yield* repauseCard(input.orgId, row.itemId, now);
+      else
         yield* updateScheduleCard(cards, input.orgId, row.itemId, now, (card) =>
           resumedCard(card, next),
         );

@@ -103,6 +103,19 @@ describe("avalonDeferralCardView", () => {
       lines: ["Set for Fri, Nov 13, 9:00 AM. I'll remind this chat then."],
       askedBy: "Asked by Dev.",
     });
+    // Paused in Scheduled it no longer promises to come.
+    const paused = { by: { personId: "rhea", name: "Rhea" } };
+    expect(view(deferral({ onDue: "remind", paused, actions: ["undo"] }))).toMatchObject({
+      lines: [
+        "Paused by Rhea.",
+        "It was set for Fri, Nov 13, 9:00 AM and waits until it's resumed in Scheduled.",
+      ],
+      startsAt: null,
+      actions: [{ id: "undo" }],
+    });
+    expect(view(deferral({ paused: { by: null } })).lines[0]).toBe("Paused.");
+    const stopped = deferral({ paused, closed: "cancelled" }, { closedAt: DUE });
+    expect(view(stopped).lines.join(" ")).not.toContain("Paused");
     expect(view(deferral({ text: "Waiting on the API review." })).lines).toEqual([
       "Set for Fri, Nov 13, 9:00 AM. I'll start it then, or ask you first if I can't.",
       "Waiting on the API review.",

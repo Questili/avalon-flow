@@ -2141,9 +2141,13 @@ describe("reminder and scheduled task cards", () => {
     expect(active.lines).toEqual(["Weekdays at 8:00 AM.", "Next run Tue, Nov 10, 8:00 AM."]);
     expect(active.startsAt).toBeNull();
     expect(active.actions.map((action) => action.id)).toEqual(["pause", "edit"]);
-    expect(avalonScheduledTaskCardView(scheduled({}), "UTC")!.lines[0]).toBe(
+    // On a device elsewhere, every time on it stays on the schedule's clock and names it.
+    const ran = { lastRun: { at: "2026-11-09T02:30:00.000Z", status: "posted" } };
+    expect(avalonScheduledTaskCardView(scheduled(ran), "UTC")!.lines).toEqual([
       "Weekdays at 8:00 AM (India Standard Time).",
-    );
+      "Next run Tue, Nov 10, 8:00 AM (India Standard Time).",
+      "Last run Mon, Nov 9, 8:00 AM (India Standard Time).",
+    ]);
     expect(avalonScheduledTaskCardView(scheduled({}), "Asia/Calcutta")!.lines[0]).toBe(
       "Weekdays at 8:00 AM.",
     );

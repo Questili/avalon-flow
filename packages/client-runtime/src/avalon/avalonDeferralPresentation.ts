@@ -25,6 +25,7 @@ import * as Schema from "effect/Schema";
 
 import { AVALON_SCHEDULED } from "./avalonScheduled.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
+import { scheduledPauseLabel } from "./scheduledText.ts";
 
 export const AVALON_STALE_CARD_TEXT = "This card changed. Check it again.";
 export const AVALON_SENT_CARD_TEXT = "Sent. Your agent will update this card.";
@@ -363,6 +364,18 @@ function cardBody(
       : [...lines, text];
   switch (card.phase) {
     case undefined:
+      if (card.paused !== undefined)
+        return {
+          phase: "confirmed",
+          lines: withText([
+            `${scheduledPauseLabel({ by: card.paused.by, note: null })}.`,
+            mSource(
+              msg`It was set for ${{ time: formatAvalonDeferralTime(dueMs, timeZone) }} and waits until it's resumed in Scheduled.`,
+            ),
+          ]),
+          startsAt: null,
+          actions,
+        };
       return {
         phase: "confirmed",
         lines: withText([

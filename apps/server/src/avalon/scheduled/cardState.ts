@@ -1,5 +1,10 @@
-import { AvalonWidgetId, type AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import {
+  AvalonWidgetId,
+  type AvalonOrgId,
+  type AvalonPersonId,
+} from "@t3tools/contracts/avalonChat";
+import {
+  type AvalonDeferralCard,
   AvalonScheduledTaskCard,
   avalonScheduledTaskWidgetId,
 } from "@t3tools/contracts/avalonLead";
@@ -37,6 +42,30 @@ export const projectSchedulePause = Effect.fn("AvalonScheduled.projectSchedulePa
     WHERE org_id = ${orgId} AND id = ${scheduledId(kind, card.itemId)}
       AND paused_at IS NOT NULL ORDER BY id`;
   return pause === undefined ? card : pausedCard(card, pause.note ?? undefined);
+});
+
+/**
+ * A one-off's card with whether Scheduled holds it now. The pauser's note stays in Scheduled: it is
+ * not necessarily meant for everyone reading the chat.
+ */
+export const projectOncePause = Effect.fn("AvalonScheduled.projectOncePause")(function* (
+  sql: SqlClient.SqlClient,
+  orgId: AvalonOrgId,
+  { paused: _paused, ...card }: AvalonDeferralCard,
+) {
+  if (card.phase !== undefined) return card;
+  const [pause] = yield* sql<{ personId: AvalonPersonId | null; name: string | null }>`SELECT
+      p.person_id AS "personId", p.display_name AS name
+    FROM avalon_scheduled_control x
+    LEFT JOIN avalon_people p ON p.org_id = x.org_id AND p.person_id = x.paused_by
+    WHERE x.org_id = ${orgId} AND x.id = ${scheduledId("once", card.itemId)}
+      AND x.paused_at IS NOT NULL ORDER BY x.id`;
+  if (pause === undefined) return card;
+  const { personId, name } = pause;
+  return {
+    ...card,
+    paused: { by: personId === null || name === null ? null : { personId, name } },
+  };
 });
 
 export const updateScheduleCard = Effect.fn("AvalonScheduled.updateScheduleCard")(function* (

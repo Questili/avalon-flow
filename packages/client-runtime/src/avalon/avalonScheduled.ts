@@ -69,6 +69,8 @@ export const AVALON_SCHEDULED = {
   deleted: msg("Deleted"),
   deleteTitle: msg("Delete it?"),
   deleteDetail: msg("It stops for good. To have it again, ask an agent in chat."),
+  /** A one-off whose card stays in chat with Start again. */
+  deleteOnceDetail: msg("It won't happen. You can start it again from its card in chat."),
   editTitle: msg("Edit"),
   editTitleField: msg("Title"),
   editWords: msg("Words"),
@@ -289,10 +291,15 @@ export const avalonScheduledResume = (note: string | null | undefined) =>
     ? { action: AVALON_SCHEDULED.start, done: AVALON_SCHEDULED.started }
     : { action: AVALON_SCHEDULED.resume, done: AVALON_SCHEDULED.resumed };
 
-/** What Delete asks first, wherever it is offered. */
-export const avalonScheduledDeleteAsk = (resolve: M = mSource) => ({
+/** What Delete asks first, wherever it is offered; a repeating task's card has no `row`. */
+export const avalonScheduledDeleteAsk = (
+  resolve: M = mSource,
+  row?: Pick<AvalonScheduledRow, "startsAgain">,
+) => ({
   title: resolve(AVALON_SCHEDULED.deleteTitle),
-  detail: resolve(AVALON_SCHEDULED.deleteDetail),
+  detail: resolve(
+    row?.startsAgain === true ? AVALON_SCHEDULED.deleteOnceDetail : AVALON_SCHEDULED.deleteDetail,
+  ),
   action: resolve(AVALON_SCHEDULED.delete),
 });
 

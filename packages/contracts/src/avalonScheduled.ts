@@ -43,6 +43,8 @@ export const AvalonScheduledRow = Schema.Struct({
       card: Schema.NullOr(Schema.Struct({ chatId: AvalonChatId, messageId: AvalonMessageId })),
     }),
   ),
+  /** Deleting it leaves a card in chat that offers the viewer Start again. Absent from older hosts. */
+  startsAgain: Schema.optional(Schema.Literal(true)),
   agent: Schema.NullOr(Schema.Struct({ agentId: AvalonAgentId, name: Schema.String })),
   destination: Schema.NullOr(Schema.Struct({ chatId: AvalonChatId, name: Schema.String })),
   createdAt: Instant,

@@ -579,6 +579,12 @@ export const AvalonDeferralCard = Schema.Struct({
   note: Schema.optional(Schema.String),
   lateSince: Schema.optional(Schema.toEncoded(CanonicalUtcTimestamp)),
   closed: Schema.optional(Schema.Literals(["cancelled", "undone", "started", "done"])),
+  /** Set while it is paused in Scheduled, with who paused it: it comes only once resumed. */
+  paused: Schema.optional(
+    Schema.Struct({
+      by: Schema.NullOr(Schema.Struct({ personId: AvalonPersonId, name: Schema.String })),
+    }),
+  ),
   // Absent on the confirm card; heads_up and asked are decisions; started is done.
   phase: Schema.optional(Schema.Literals(["heads_up", "asked", "started"])),
   graceEndsAt: Schema.optional(Schema.toEncoded(CanonicalUtcTimestamp)),

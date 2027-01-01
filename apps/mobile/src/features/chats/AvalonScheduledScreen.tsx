@@ -614,7 +614,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
                 })
         }
         onDelete={() => {
-          const ask = avalonScheduledDeleteAsk(m);
+          const ask = avalonScheduledDeleteAsk(m, detail.item);
           Dialog.confirm({
             title: ask.title,
             message: ask.detail,
