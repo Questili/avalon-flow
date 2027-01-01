@@ -255,6 +255,8 @@ export class AvalonPeople extends Context.Service<
     ) => Effect.Effect<{ revoked: boolean }, Failure>;
     readonly lookAtInvite: (
       input: AvalonInviteLook,
+      /** The teammate's session the asking browser already holds here. */
+      signedIn?: AuthenticatedSession,
     ) => Effect.Effect<AvalonInviteLookResult, Failure>;
     readonly accept: (
       input: AvalonInviteAcceptRequest,
@@ -909,21 +911,45 @@ export const make = Effect.gen(function* () {
    * Whose invite this is, for whoever holds it, before they take it: the company's name and the
    * inviter's, and nothing else. Every link that can't be taken now gets one same answer. It is
    * asked with the secret's digest, which takes no invite, so looking gives nobody on the way one.
+   * A browser already signed in here as a teammate also hears whom the link would switch it to.
    */
-  const lookAtInvite = Effect.fn("AvalonPeople.lookAtInvite")(function* (input: AvalonInviteLook) {
+  const lookAtInvite = Effect.fn("AvalonPeople.lookAtInvite")(function* (
+    input: AvalonInviteLook,
+    signedIn?: AuthenticatedSession,
+  ) {
     const { orgId } = identity.owner;
     if (input.orgId !== orgId) return yield* missing;
     const now = (yield* DateTime.now).epochMilliseconds;
-    const { inviterId } = yield* openInvite(input.inviteId, Buffer.from(input.digest, "hex"), now);
+    const { inviterId, row } = yield* openInvite(
+      input.inviteId,
+      Buffer.from(input.digest, "hex"),
+      now,
+    );
     const company = yield* companyName(orgId).pipe(
       Effect.provideService(SqlClient.SqlClient, sql),
       Effect.mapError(toPersistenceSqlError("AvalonPeople.lookAtInvite")),
     );
     const inviter = inviterId === null ? null : (yield* person(orgId, inviterId)).displayName;
+    const current =
+      signedIn === undefined
+        ? undefined
+        : (yield* identity.resolve(signedIn)).find((one) => one.orgId === orgId);
+    const switching =
+      current === undefined
+        ? undefined
+        : {
+            from: (yield* person(orgId, current.personId)).displayName,
+            to:
+              row.person_id === null
+                ? row.display_name
+                : (yield* person(orgId, AvalonPersonId.make(row.person_id))).displayName,
+            same: row.person_id === current.personId,
+          };
     return {
       ...(company === undefined ? {} : { companyName: company }),
       // An owner nobody has named yet is no name to show.
       ...(inviter === null || inviter === AVALON_OWNER_NAME_UNSET ? {} : { inviterName: inviter }),
+      ...(switching === undefined ? {} : { switching }),
     } satisfies AvalonInviteLookResult;
   });
   const accept = Effect.fn("AvalonPeople.accept")(function* (input: AvalonInviteAcceptRequest) {

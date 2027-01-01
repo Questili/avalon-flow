@@ -355,6 +355,33 @@ it.effect(
       assert.equal(teammateWithoutReplace.status, 409);
       assert.isNull(teammateWithoutReplace.headers.get("set-cookie"));
 
+      // Only a browser signed in as a teammate hears whom the link would switch it to.
+      const switching = (cookie?: string) =>
+        Effect.promise(async () => {
+          const seen = await handler(
+            new Request(`http://avalon.example${AVALON_INVITE_LOOK_ROUTE}`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(cookie ? { cookie: `${sessions.cookieName}=${cookie}` } : {}),
+              },
+              body: JSON.stringify(
+                avalonInviteLookOf(`http://localhost/avalon/invite#${targetInvite.secret}`)!.look,
+              ),
+            }),
+            routeContext,
+          );
+          return ((await seen.json()) as { switching?: unknown }).switching;
+        });
+      assert.isUndefined(yield* switching());
+      assert.isUndefined(yield* switching(ownerBrowser.token));
+      assert.isUndefined(yield* switching(revokedTeammate.accessToken));
+      assert.deepEqual(yield* switching(activeTeammate.accessToken), {
+        from: "Active Teammate",
+        to: "Incoming Teammate",
+        same: false,
+      });
+
       // Active teammate cookie succeeds once replace: true is confirmed.
       const teammateWithReplace = yield* accept(
         { secret: targetInvite.secret, replace: true },
@@ -362,6 +389,10 @@ it.effect(
       );
       assert.equal(teammateWithReplace.status, 204);
       assert.match(teammateWithReplace.headers.get("set-cookie") ?? "", /HttpOnly/);
+      // Nothing holds the previous person's session any more, so it ends.
+      assert.isTrue(
+        Option.isNone(yield* sessions.verify(activeTeammate.accessToken).pipe(Effect.option)),
+      );
 
       // A revoked/expired cookie resolves to unauthenticated and can redeem a fresh invite without replace: true.
       const freshInvite = yield* people.createInvite(ownerSession, {

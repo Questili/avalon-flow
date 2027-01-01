@@ -77,7 +77,11 @@ const readPeople = (): Record<EnvironmentId, string | null> => {
   }
 };
 
+/** Who this tab showed each host as: another tab may already have noted the next person. */
+const shownHere = new Map<EnvironmentId, string | null>();
+
 function forgetPerson(environmentId: EnvironmentId) {
+  shownHere.delete(environmentId);
   const { [environmentId]: _gone, ...rest } = readPeople();
   try {
     window.localStorage.setItem(PEOPLE_KEY, encodePeople(rest));
@@ -85,6 +89,7 @@ function forgetPerson(environmentId: EnvironmentId) {
 }
 
 const notePerson = (environmentId: EnvironmentId, identity: string | null) => {
+  shownHere.set(environmentId, identity);
   try {
     window.localStorage.setItem(
       PEOPLE_KEY,
@@ -107,7 +112,9 @@ export async function syncAvalonOutboxIdentity(
   environmentId: EnvironmentId,
   identity: string | null,
 ): Promise<void> {
-  const previous = readPeople()[environmentId];
+  const previous = shownHere.has(environmentId)
+    ? shownHere.get(environmentId)
+    : readPeople()[environmentId];
   // A browser that never noted a person here held only that session's messages.
   if (previous !== undefined && previous !== identity) {
     // Every orgs read lands here; one switch's sweep is enough, or each would end the new session.
@@ -124,6 +131,7 @@ export async function syncAvalonOutboxIdentity(
     return done;
   }
   if (previous === undefined) notePerson(environmentId, identity);
+  else shownHere.set(environmentId, identity);
   await Promise.all([
     avalonWaiting.keepPerson(environmentId, identity),
     avalonOutbox.syncIdentity(environmentId, identity, false),

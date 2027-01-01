@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useRouteContext } from "@tanstack/react-router";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
@@ -110,8 +111,34 @@ export function AvalonOwnerSessionGate(props: {
 /** Whether the host still has this browser signed in; unknown (unreachable) throws. */
 const stillSignedIn = async () => (await fetchSessionState()).authenticated;
 
+const REOPENED_KEY = "t3code:avalon:reopened-at";
+const REOPEN_AGAIN_AFTER_MS = 60_000;
+
+/** Loads the page once more; false when it just did, so a page that keeps ending says so. */
+function reopenOnce(): boolean {
+  try {
+    const last = Number(window.sessionStorage.getItem(REOPENED_KEY) ?? 0);
+    if (Date.now() - last < REOPEN_AGAIN_AFTER_MS) return false;
+    window.sessionStorage.setItem(REOPENED_KEY, String(Date.now()));
+  } catch {
+    return false;
+  }
+  window.location.reload();
+  return true;
+}
+
+interface AccessEndedAsks {
+  /** Whether the host still has this browser signed in; T3 Code's session read unless a test says otherwise. */
+  readonly signedIn?: () => Promise<boolean>;
+  /** Loads the page again, or false where it already did; the browser's reload unless a test says otherwise. */
+  readonly reopen?: () => boolean;
+}
+
 /** Covers the authenticated teammate shell, so its chat, sheets and settings unmount together. */
-export function AvalonLiveAccessEndedGate({ view }: { readonly view: ReactNode }) {
+export function AvalonLiveAccessEndedGate({
+  view,
+  ...asks
+}: AccessEndedAsks & { readonly view: ReactNode }) {
   const environmentId = useAtomValue(avalonPrimaryAccessEndedAtom);
   // A reload straight onto this page never mounts the chat that starts the sweep; this browser's
   // copy of the ended session must still go.
@@ -120,8 +147,37 @@ export function AvalonLiveAccessEndedGate({ view }: { readonly view: ReactNode }
     if (environmentId !== null) startAvalonSessionEnds();
   }, [environmentId]);
   if (environmentId === null) return view;
+  return <AvalonAccessEndedOnceAsked key={environmentId} environmentId={environmentId} {...asks} />;
+}
+
+/** Says access ended only once the host agrees; a browser it still has signed in opens again. */
+function AvalonAccessEndedOnceAsked({
+  environmentId,
+  signedIn = stillSignedIn,
+  reopen = reopenOnce,
+}: AccessEndedAsks & { readonly environmentId: EnvironmentId }) {
+  const [left] = useState(leftAvalonTeam);
+  const [asking, setAsking] = useState(!left);
+  const asked = useRef(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- asks the host whether this browser is still signed in before the page says it isn't
+  useEffect(() => {
+    if (left || asked.current) return;
+    asked.current = true;
+    const say = () => setAsking(false);
+    void signedIn().then((yes) => {
+      if (!yes || !reopen()) say();
+    }, say);
+  }, [left, signedIn, reopen]);
+  if (asking)
+    return (
+      <StandalonePage>
+        <p role="status" className="text-sm text-muted-foreground">
+          <T>One moment.</T>
+        </p>
+      </StandalonePage>
+    );
   const company = avalonCachedOrgs(environmentId)?.orgs[0]?.name;
-  return <AvalonAccessEndedPage company={company} left={leftAvalonTeam()} />;
+  return <AvalonAccessEndedPage company={company} left={left} />;
 }
 
 function AvalonAccessEndedPage(props: {

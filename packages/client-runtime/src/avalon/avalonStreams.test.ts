@@ -788,45 +788,57 @@ describe("Avalon streams", () => {
     }),
   );
 
-  it.effect(
-    "drops the inbox when its session ends here, keeping the cache only for a successor",
-    () =>
-      Effect.gen(function* () {
-        for (const successor of [undefined, "p-ben"]) {
-          const rows = new Map<string, string>();
-          const views = yield* Queue.unbounded<AvalonSynced<AvalonInboxState>>();
-          const provide = yield* provider(
-            yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-              Option.some(
-                fakeSession({
-                  chat: () => Stream.never,
-                  inbox: Stream.make({
+  it.effect("drops the inbox when its session ends here, and opens it anew for a successor", () =>
+    Effect.gen(function* () {
+      for (const successor of [undefined, "p-ben"]) {
+        const rows = new Map<string, string>();
+        const views = yield* Queue.unbounded<AvalonSynced<AvalonInboxState>>();
+        const answers = ["c1", "bens"];
+        const provide = yield* provider(
+          yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+            Option.some(
+              fakeSession({
+                chat: () => Stream.never,
+                inbox: () =>
+                  Stream.make({
                     _tag: "snapshot",
-                    chats: [summary("c1")],
+                    chats: [summary(answers.shift()!)],
                     waiting: [],
                     cursor: null,
                   } as unknown as AvalonChatListEvent).pipe(Stream.concat(Stream.never)),
-                }),
-              ),
+              }),
             ),
-            rows,
-          );
-          const ends = createAvalonSessionEnds();
-          const fiber = yield* avalonInboxStream({}, ends).pipe(
-            Stream.runForEach((view) => Queue.offer(views, view)),
-            provide,
-            Effect.forkChild,
-          );
-          expect((yield* Queue.take(views)).value.chats).toHaveLength(1);
-          // A row a previous save left, which only a full end forgets.
-          rows.set(inboxRowKey, "kept");
-          void ends.end(environmentId, "sign_out", successor);
+          ),
+          rows,
+        );
+        const ends = createAvalonSessionEnds();
+        const fiber = yield* avalonInboxStream({}, ends).pipe(
+          Stream.runForEach((view) => Queue.offer(views, view)),
+          provide,
+          Effect.forkChild,
+        );
+        expect((yield* Queue.take(views)).value.chats).toHaveLength(1);
+        // A row a previous save left, which only a full end forgets.
+        rows.set(inboxRowKey, "kept");
+        void ends.end(environmentId, "sign_out", successor);
+        if (successor === undefined) {
           expect(yield* Queue.take(views)).toMatchObject({ access: "ended" });
           expect((yield* Fiber.await(fiber))._tag).toBe("Success");
-          // The snapshot's pending save never lands under whoever comes next.
-          expect(rows.get(inboxRowKey)).toBe(successor === undefined ? undefined : "kept");
+          expect(rows.get(inboxRowKey)).toBeUndefined();
+          continue;
         }
-      }),
+        // Someone else signed in here: the last person's chats go, and theirs open live.
+        const cleared = yield* Queue.take(views);
+        expect(cleared).toMatchObject({ live: false, value: { chats: [], waiting: [] } });
+        expect(cleared.access).toBeUndefined();
+        // The snapshot's pending save never lands under whoever comes next.
+        expect(rows.get(inboxRowKey)).toBe("kept");
+        const next = yield* Queue.take(views);
+        expect(next).toMatchObject({ live: true, value: { chats: [{ chatId: "bens" }] } });
+        expect(next.access).toBeUndefined();
+        yield* Fiber.interrupt(fiber);
+      }
+    }),
   );
 
   it.effect("shows nothing of an inbox whose session ends while its cache loads", () =>
@@ -870,44 +882,48 @@ describe("Avalon streams", () => {
     }),
   );
 
-  it.effect("ends the inbox stream when the session ends between cached load and subscribe", () =>
-    Effect.gen(function* () {
-      const saved = JSON.stringify({
-        inbox: { chats: [summary("c1")], waiting: [] },
-        savedAt: "2026-04-01T00:00:00.000Z",
-      });
-      const rows = new Map<string, string>([[inboxRowKey, saved]]);
-      const ends = createAvalonSessionEnds();
-      const provide = yield* provider(
-        yield* SubscriptionRef.make<Option.Option<RpcSession>>(
-          Option.some(
-            fakeSession({
-              chat: () => Stream.never,
-              inbox: Stream.never,
+  it.effect(
+    "drops the last person's inbox when theirs ends between cached load and subscribe",
+    () =>
+      Effect.gen(function* () {
+        const saved = JSON.stringify({
+          inbox: { chats: [summary("c1")], waiting: [] },
+          savedAt: "2026-04-01T00:00:00.000Z",
+        });
+        const rows = new Map<string, string>([[inboxRowKey, saved]]);
+        const ends = createAvalonSessionEnds();
+        const provide = yield* provider(
+          yield* SubscriptionRef.make<Option.Option<RpcSession>>(
+            Option.some(
+              fakeSession({
+                chat: () => Stream.never,
+                inbox: Stream.never,
+              }),
+            ),
+          ),
+          rows,
+        );
+        const seen: Array<AvalonSynced<AvalonInboxState>> = [];
+        yield* avalonInboxStream({}, ends).pipe(
+          Stream.tap((view) =>
+            Effect.sync(() => {
+              seen.push(view);
+              // Fire the end right after the cached view emits, before the live updates stream subscribes.
+              if (seen.length === 1) void ends.end(environmentId, "sign_out", "p-ben");
             }),
           ),
-        ),
-        rows,
-      );
-      const seen: Array<AvalonSynced<AvalonInboxState>> = [];
-      yield* avalonInboxStream({}, ends).pipe(
-        Stream.tap((view) =>
-          Effect.sync(() => {
-            seen.push(view);
-            // Fire the end right after the cached view emits, before the live updates stream subscribes.
-            if (seen.length === 1) void ends.end(environmentId, "sign_out", "p-ben");
-          }),
-        ),
-        Stream.runDrain,
-        provide,
-        Effect.orDie,
-      );
-      expect(seen).toMatchObject([
-        { live: false, value: { chats: [summary("c1")], waiting: [] } },
-        { access: "ended", value: { chats: [], waiting: [] } },
-      ]);
-      expect(rows.get(inboxRowKey)).toBe(saved);
-    }),
+          Stream.take(2),
+          Stream.runDrain,
+          provide,
+          Effect.orDie,
+        );
+        expect(seen).toMatchObject([
+          { live: false, value: { chats: [summary("c1")], waiting: [] } },
+          { live: false, savedAt: null, value: { chats: [], waiting: [] } },
+        ]);
+        expect(seen[1]!.access).toBeUndefined();
+        expect(rows.get(inboxRowKey)).toBe(saved);
+      }),
   );
 
   it.effect("never flushes an ended session's inbox when the screen closes right after", () =>
