@@ -27,6 +27,7 @@ import { createAvalonRpcCommand } from "../avalonAccess.ts";
 import { avalonSchedule } from "../react/avalonPeopleHooks.ts";
 import type { AvalonHookApp } from "../react/avalonHookApp.ts";
 import type { AvalonEngineAnswer } from "./act.ts";
+import { avalonUndoFailed, type AvalonUndoUnanswered } from "../avalonUndo.ts";
 import { AVALON_ENGINE_COPY, avalonUndoLeft } from "./copy.ts";
 import {
   avalonFieldSent,
@@ -151,6 +152,13 @@ export const avalonManyUndoSaid = (answer: AvalonManyUndone, m: M): string | nul
   const stay = first && m(AVALON_MANY_COPY.stayedAs(count, first.say));
   return avalonUndoLeft({ stays: stay, stayed }, m);
 };
+
+/** The same for a notice, which offers an Undo that got no answer again. */
+export const avalonManyUndoHow = (
+  answer: AvalonManyUndone,
+  m: M,
+): string | AvalonUndoUnanswered | null =>
+  answer.ok ? avalonManyUndoSaid(answer, m) : avalonUndoFailed(answer);
 
 /** Which records of a list are chosen: these, or all it holds but these. */
 export interface AvalonManyChosen {
@@ -415,7 +423,7 @@ const avalonManySavedAs = (
 });
 
 /** Takes all a step added back, and says why when it can't. */
-export type AvalonStepUndo = (m: M) => Promise<string | null>;
+export type AvalonStepUndo = (m: M) => Promise<string | AvalonUndoUnanswered | null>;
 /**
  * Takes a step that adds one for each of a list. The host keeps all it added as one change, so one
  * Undo takes all of it back.
@@ -446,7 +454,7 @@ export function makeAvalonStepSend(input: Parameters<typeof makeAvalonManySend>[
           undo &&
           (async (m) => {
             const back = await undo();
-            if (!back.ok) return back.problem;
+            if (!back.ok) return avalonUndoFailed(back);
             const { stayed, stays } = back.undone;
             return avalonUndoLeft({ stays: stays[0]?.say, stayed }, m);
           }),
@@ -475,7 +483,7 @@ export interface AvalonManySaved {
 }
 export type AvalonManyUndone =
   | { readonly ok: true; readonly undone: AvalonEngineManyUndone }
-  | { readonly ok: false; readonly problem: string };
+  | { readonly ok: false; readonly problem: string; readonly retry?: boolean };
 
 /**
  * One change to many, looked at as soon as it is said and saved only as it was shown. Null while

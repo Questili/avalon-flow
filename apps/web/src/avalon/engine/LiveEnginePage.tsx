@@ -1,3 +1,4 @@
+import { avalonUndoFailed } from "@t3tools/client-runtime/avalon/avalonUndo";
 import {
   AVALON_ENGINE_CHANGE_COPY as COPY,
   avalonWentBackSays,
@@ -134,7 +135,7 @@ function ViewerPage(
             timeout: AVALON_UNDO_MS,
             undo: async () => {
               const back = await restore(one.space, one.previous, one.version);
-              if (!back.ok) return back.problem;
+              if (!back.ok) return avalonUndoFailed(back);
               return back.value._tag === "live"
                 ? { detail: avalonWentBackSays(m, back.value.says) }
                 : undefined;

@@ -1,4 +1,8 @@
-import { avalonAlso, type AvalonAdded } from "@t3tools/client-runtime/avalon/engine/added";
+import {
+  avalonAlso,
+  avalonUndoUnanswered,
+  type AvalonAdded,
+} from "@t3tools/client-runtime/avalon/engine/added";
 import { avalonUndoLeft } from "@t3tools/client-runtime/avalon/engine/copy";
 import { makeAvalonBarOrder } from "@t3tools/client-runtime/avalon/engine/barOrder";
 import { makeAvalonEngineHooks } from "@t3tools/client-runtime/avalon/engine/hooks";
@@ -210,7 +214,7 @@ export function useAvalonEngineSend(target: AvalonWorkTarget, space: string | un
     const said = await act(back, undefined, undoes);
     if (said._tag === "done") return avalonUndoLeft(said, m) ?? avalonAlso(said, m);
     avalonHaptics.warning();
-    return said._tag === "same" ? null : said.say;
+    return said._tag === "same" ? null : (avalonUndoUnanswered(said) ?? said.say);
   };
   const send: EngineSend = async (commands, before, uploads) => {
     const said = await act(commands, uploads);

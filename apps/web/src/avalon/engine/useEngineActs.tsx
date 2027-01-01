@@ -2,6 +2,7 @@ import {
   avalonAdded,
   avalonAlso,
   avalonUndoSays,
+  avalonUndoUnanswered,
 } from "@t3tools/client-runtime/avalon/engine/added";
 import {
   avalonActIdle,
@@ -200,10 +201,7 @@ export function useEngineActs(input: {
         undo:
           back === undefined
             ? null
-            : async () => {
-                const { why, also } = await engineTakeBack(host, back, m);
-                return engineUndoHow(why, also);
-              },
+            : async () => engineUndoHow(await engineTakeBack(host, back, m)),
       });
       return;
     }
@@ -272,7 +270,11 @@ export function useEngineActs(input: {
                 refocus();
               });
               ownSaved(commands, said);
-              return engineUndoHow(avalonUndoSays(said, m), avalonAlso(said, m));
+              return engineUndoHow({
+                why: avalonUndoSays(said, m),
+                also: avalonAlso(said, m),
+                again: avalonUndoUnanswered(said),
+              });
             },
     });
   };

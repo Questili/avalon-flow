@@ -1,6 +1,8 @@
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_UNDO_MS, AVALON_WORK_COPY } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
 import { useIsFocused } from "@react-navigation/native";
+import { useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent } from "react";
 import { View } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -22,13 +24,17 @@ export function AvalonUndoToast(props: {
   readonly over?: boolean;
   /** Stays while its Undo is on its way. */
   readonly paused?: boolean;
+  /** Its Undo got no answer: `text` says why, and it stays until tried again or swiped away. */
+  readonly again?: boolean;
   readonly onUndo: (() => void) | null;
   readonly onDismiss: () => void;
 }) {
   const { bottom, id, onDismiss, onUndo } = props;
+  const m = useMessages();
+  const again = props.again === true;
   const focused = useIsFocused();
   const active = useAppActive();
-  const waits = !focused || !active || props.paused === true;
+  const waits = !focused || !active || again || props.paused === true;
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0));
   const dismiss = useEffectEvent((of: string | number) => {
     if (of === id) onDismiss();
@@ -53,7 +59,12 @@ export function AvalonUndoToast(props: {
         opaque
         singleLine={props.brief === true}
         message={props.text}
-        {...(onUndo === null ? {} : { action: { label: AVALON_WORK_COPY.undo, onPress: onUndo } })}
+        {...(again ? { tone: "warning" as const } : {})}
+        {...(onUndo === null
+          ? {}
+          : {
+              action: { label: again ? m(AVALON_RETRY) : AVALON_WORK_COPY.undo, onPress: onUndo },
+            })}
         dismissMode="swipe"
         onDismiss={onDismiss}
       />

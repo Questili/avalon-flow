@@ -1,3 +1,4 @@
+import { avalonUndoFailed } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import {
@@ -213,7 +214,7 @@ function EngineChangeCard(
           ? null
           : async () => {
               const back = await restore(space.space, over, version);
-              if (!back.ok) return back.problem;
+              if (!back.ok) return avalonUndoFailed(back);
               return back.value._tag === "live"
                 ? { detail: avalonWentBackSays(m, back.value.says) }
                 : undefined;

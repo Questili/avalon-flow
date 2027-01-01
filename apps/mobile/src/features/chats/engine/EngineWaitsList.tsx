@@ -1,5 +1,6 @@
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { AVALON_BILLS } from "@t3tools/client-runtime/avalon/avalonBills";
+import { avalonUndoIsUnanswered } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
@@ -66,9 +67,11 @@ export function EngineWaitsList(props: {
     if (came._tag === "failed") return refuse(came.say);
     const back = async () => {
       const left = await came.undo(m);
-      if (typeof left !== "string") return left?.detail ?? null;
-      avalonHaptics.warning();
-      return left;
+      if (typeof left === "string" || avalonUndoIsUnanswered(left)) {
+        avalonHaptics.warning();
+        return left;
+      }
+      return left?.detail ?? null;
     };
     avalonHaptics.success();
     sayAvalonEngineDone(target, came, back);

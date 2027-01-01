@@ -1,3 +1,4 @@
+import { avalonUndoFailed } from "@t3tools/client-runtime/avalon/avalonUndo";
 import { AVALON_UNDO_MS } from "@t3tools/client-runtime/avalon/avalonWorkChanges";
 import {
   AVALON_ENGINE_CHANGE_COPY,
@@ -62,7 +63,7 @@ export function EngineManageVersions(
       undone: m(AVALON_ENGINE_CHANGE_COPY.asItWas(space.name)),
       undo: async () => {
         const again = await restore(space.space, done.was, done.version);
-        if (!again.ok) return again.problem;
+        if (!again.ok) return avalonUndoFailed(again);
         return again.value._tag === "live"
           ? { detail: avalonWentBackSays(m, again.value.says) }
           : undefined;

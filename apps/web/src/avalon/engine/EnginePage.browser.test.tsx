@@ -709,6 +709,45 @@ describe("EnginePage", () => {
     await expect.element(page.getByText("Someone else changed this task.")).toBeVisible();
   });
 
+  it("keeps an Undo nobody answered with Try again until it goes through or its Space is left", async () => {
+    const tasks = AVALON_ENGINE_SAMPLES.taskBoard;
+    const show = (view: AvalonEnginePageView) => (
+      <ToastProvider>
+        <Screen view={view} />
+      </ToastProvider>
+    );
+    await using screen = await render(show(tasks));
+    const undo = vi
+      .fn<() => Promise<string | null | { readonly again: string }>>()
+      .mockResolvedValue({ again: "No connection." });
+    const moved = {
+      space: tasks.space.space,
+      title: "Tasks updated",
+      timeout: 8000,
+      undone: "Tasks restored",
+      undo,
+    };
+    const press = () => page.getByRole("button", { name: "Undo", exact: true }).click();
+    const again = page.getByRole("button", { name: "Try again" });
+    toastAvalonUndo(moved);
+    await press();
+    await expect.element(page.getByText("No connection.")).toBeVisible();
+    await again.click();
+    await expect.poll(() => undo.mock.calls.length).toBe(2);
+    undo.mockResolvedValue(null);
+    await expect.element(again).toBeEnabled();
+    await again.click();
+    await expect.element(page.getByText("Tasks restored")).toBeVisible();
+    await expect.element(again).not.toBeInTheDocument();
+
+    undo.mockResolvedValue({ again: "No connection." });
+    toastAvalonUndo(moved);
+    await press();
+    await expect.element(again).toBeVisible();
+    await screen.rerender(show(AVALON_ENGINE_SAMPLES.emptySpace));
+    await expect.element(again).not.toBeInTheDocument();
+  });
+
   it("keeps a draft's Undo through the sandbox reload after an act", async () => {
     const view = AVALON_ENGINE_SAMPLES.emptySpace;
     const sent: AvalonEngineCommand[] = [];
