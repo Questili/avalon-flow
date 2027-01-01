@@ -83,8 +83,11 @@ type Answer<A> = Effect.Effect<A, AvalonChatError>;
 const RUNS_PAGE = 50;
 const CHANGE_BATCH = 200;
 
-/** From an older list or a file, or put on another step by a new version: nothing happened now. */
-const NOT_NEWS = /^(movein|adjust|import)\b/;
+/**
+ * From an older list or a file, put on another step by a new version, or already there when a
+ * service took over: nothing happened now.
+ */
+const NOT_NEWS = /^(?:(?:movein|adjust|import)\b|sync-)/;
 
 const isChatError = Schema.is(AvalonChatError);
 const ownersOnly = new AvalonChatError({
@@ -1049,7 +1052,7 @@ const make = Effect.gen(function* () {
       yield* noted(
         orgId,
         trigger.triggerId,
-        `${old} came from a file, an older list or a new version of the Space. Nobody was told.`,
+        `${old} came from a file, a connected service, an older list or a new version of the Space. Nobody was told.`,
       );
     return true;
   });
@@ -1201,7 +1204,8 @@ const make = Effect.gen(function* () {
         ORDER BY seq DESC LIMIT 1`;
       const [news] = yield* sql<{ seq: number }>`SELECT seq FROM avalon_engine_changes
         WHERE org_id = ${orgId} AND seq > ${trigger.cursorSeq} AND rid IS NOT NULL
-          AND via NOT GLOB 'movein*' AND via NOT GLOB 'adjust*' AND via NOT GLOB 'import*' LIMIT 1`;
+          AND via NOT GLOB 'movein*' AND via NOT GLOB 'adjust*' AND via NOT GLOB 'import*'
+          AND via NOT GLOB 'sync-*' LIMIT 1`;
       if (latest !== undefined && news === undefined)
         yield* noted(orgId, trigger.triggerId, "Old records brought it there. Nobody was told.");
       else {

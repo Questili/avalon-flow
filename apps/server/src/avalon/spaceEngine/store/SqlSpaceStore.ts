@@ -51,6 +51,9 @@ import { rowTogether } from "../service/together.ts";
 import { numbersNext, wouldSave } from "../service/wouldSave.ts";
 import { ownTitle } from "../service/shapes.ts";
 import { unseenOf } from "../service/told.ts";
+import { fedRefusal, keptThere, unfed, unitRefusal, withFed } from "../sync/fed.ts";
+import { fedsFrom, fedSql } from "../sync/fedKinds.ts";
+import { comeBack, leave } from "../sync/leave.ts";
 import { takeBack as takenBack } from "../takeBack.ts";
 import { inTurns } from "../turns.ts";
 import { GOING, fromSql, Query, type After, type Names, type Statement } from "../sql.ts";
@@ -276,17 +279,20 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     const session = yield* CurrentReadSession;
     const cached = session?.cache.get(`live:${org}`) as Live | undefined;
     if (cached !== undefined) return cached;
-    const [row] = yield* sql<{ definition: number }>`SELECT definition
+    const [row] = yield* sql<{ definition: number; fed: string }>`SELECT definition,
+        ${fedSql(sql, org)} AS fed
       FROM avalon_engine_companies WHERE org_id = ${org}`;
     const definition = row?.definition ?? 0;
+    const fed = row?.fed ?? "[]";
     const had = kept.get(org);
     const details = yield* detailsOf(org);
+    const oursOf = (c: C) => `${oursKey(c, details)}\n${fed}`;
+    const met = (c: C, asleep: ReadonlySet<string>) =>
+      withFed(withKeyRole(asMet(c, asleep, details)), fedsFrom(fed));
     if (had?.definition === definition) {
-      const ours = oursKey(had.written, details);
+      const ours = oursOf(had.written);
       const live: Live =
-        ours === had.ours
-          ? had
-          : { ...had, ours, details, c: withKeyRole(asMet(had.written, had.asleep, details)) };
+        ours === had.ours ? had : { ...had, ours, details, c: met(had.written, had.asleep) };
       session?.cache.set(`live:${org}`, live);
       return live;
     }
@@ -306,9 +312,9 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       });
     const written = withHeldRoles(compiled.c);
     const live: Live = {
-      c: withKeyRole(asMet(written, asleep, details)),
+      c: met(written, asleep),
       written,
-      ours: oursKey(written, details),
+      ours: oursOf(written),
       details,
       sources,
       asleep,
@@ -870,6 +876,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
             step: 0,
             field: column.name,
           } satisfies Outcome;
+    const kept = fedRefusal(c, who, (id) => loader.recs.get(id)?.rec, answer.wrote, commands);
+    if (kept) return kept satisfies Outcome;
     return { loader, state, answer, taken };
   });
   type Decided = Effect.Success<ReturnType<typeof deciding>>;
@@ -877,7 +885,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
   const restsOn = Effect.fn("SpaceStore.restsOn")(function* (org: string, live: Live) {
     const [last] = yield* sql<{ seq: number }>`SELECT COALESCE(MAX(seq), 0) AS seq
       FROM avalon_engine_changes WHERE org_id = ${org}`;
-    return fingerprint([last!.seq, live.definition, yield* around(org)]);
+    return fingerprint([last!.seq, live.definition, live.ours, yield* around(org)]);
   });
   const ahead: SpaceStore["ahead"] = (org, who, commands, numbers) =>
     readInTurn(
@@ -918,7 +926,8 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     (ask.dry ? NodeSqliteClient.readOnly : Function.identity)(
       sql.withTransaction(
         Effect.gen(function* () {
-          const live = yield* liveOf(org);
+          const now = yield* liveOf(org);
+          const live = ask.feeding ? { ...now, c: asFed(now.c) } : now;
           const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
           if (who === undefined) return { no: GONE, rule: "role", step: 0 } satisfies Outcome;
           const asked = fingerprint([
@@ -1028,6 +1037,23 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       ),
     );
 
+  /**
+   * The definition as the service a kind comes from meets it: what it fills is its own, and two rows
+   * there are two records here however alike they are.
+   */
+  const fedOf = new WeakMap<C, C>();
+  const asFed = (c: C): C => {
+    const had = fedOf.get(c);
+    if (had !== undefined) return had;
+    const plain = unfed(c);
+    const kinds = Object.fromEntries(
+      Object.entries(plain.kinds).map(([name, kind]) => [name, { ...kind, same: undefined }]),
+    );
+    const made = { ...plain, kinds };
+    fedOf.set(c, made);
+    return made;
+  };
+
   const tooLargeIn = (live: Live, who: Who, unit: ReadonlyArray<Cmd>): Refusal | undefined => {
     for (const [step, cmd] of unit.entries())
       for (const [field, value] of Object.entries(("with" in cmd && cmd.with) || {})) {
@@ -1037,12 +1063,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }
     return undefined;
   };
-  const sift: SpaceStore["sift"] = (org, who, { units, reader }) =>
+  const sift: SpaceStore["sift"] = (org, who, { units, reader, feeding }) =>
     readInTurn(
       sql,
       org,
       Effect.gen(function* () {
-        const live = yield* liveOf(org);
+        const now = yield* liveOf(org);
+        const live = feeding ? { ...now, c: asFed(now.c) } : now;
         const stateFor = Effect.fnUntraced(function* (viewer: Who, some: ReadonlyArray<Cmd>) {
           const loader = new Loader(sql, org, live.c, live.catalog, viewer);
           yield* Effect.gen(() => loader.load(some));
@@ -1050,7 +1077,13 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         });
         const state = yield* stateFor(who, units.flat());
         const sifted = yield* inTurns(
-          siftFor(live.c, state, who, units, (unit) => tooLargeIn(live, who, unit)),
+          siftFor(
+            live.c,
+            state,
+            who,
+            units,
+            (unit) => unitRefusal(live.c, who, unit) ?? tooLargeIn(live, who, unit),
+          ),
         );
         if (reader === undefined || reader.owner) return { ...sifted.outcome, unseen: 0 };
         const going = sifted.outcome.goes.flatMap((at) => units[at]!);
@@ -1081,6 +1114,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const who = ask.dry ? asker : yield* stillMay(org, asker, live.c);
         if (who === undefined) return { no: GONE };
         const ids = ask.records.map((one) => one.id);
+        const kept = ask.feeding
+          ? undefined
+          : ids.map((id) => keptThere(live.c, kindOfId(id))).find((no) => no !== undefined);
+        if (kept !== undefined) return { no: kept };
         for (const kind of new Set(ids.map(kindOfId))) {
           if (!isListed(live.c, kind)) {
             const why = who.owner && archivedKind(yield* keptSpaces(org), kind);
@@ -1092,6 +1129,14 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
         const loader = new Loader(sql, org, live.c, live.catalog, who);
         const linking = yield* provide(linkingTo(org, live.catalog, ids));
         yield* Effect.gen(() => loader.ensure([...ids, ...linking]));
+        // What goes takes all it is made of along, however many levels down.
+        if (ask.feeding)
+          for (let level = linking; level.size > 0;) {
+            const parts = [...level].filter((id) => live.c.kinds[kindOfId(id)]?.part);
+            const below = yield* provide(linkingTo(org, live.catalog, parts));
+            level = new Set([...below].filter((id) => !loader.recs.has(id)));
+            yield* Effect.gen(() => loader.ensure(level));
+          }
         yield* Effect.gen(() => loader.load(ids.map((id) => ({ do: "reverse", id }))));
         // One that comes back may find its number taken.
         const gone = ids.flatMap((id) => {
@@ -1108,7 +1153,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
               ),
             );
         const state = yield* loadedState(org, live.c, loader);
-        const answer = put(live.c, state, who, ask.records);
+        const records = ask.feeding
+          ? ids.map((id) => ({ id, rev: loader.recs.get(id)?.rec.rev ?? 0 }))
+          : ask.records;
+        const answer = put(live.c, state, who, records);
         if (answer.wrote.length > 0 && ask.dry !== true)
           yield* write(org, live, loader, state, answer, who, ask);
         return {
@@ -1119,8 +1167,10 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
-  const takeBack: SpaceStore["takeBack"] = (org, who, ask) => returning(takenBack, org, who, ask);
-  const putBack: SpaceStore["putBack"] = (org, who, ask) => returning(broughtBack, org, who, ask);
+  const takeBack: SpaceStore["takeBack"] = (org, who, ask) =>
+    returning(ask.feeding ? leave : takenBack, org, who, ask);
+  const putBack: SpaceStore["putBack"] = (org, who, ask) =>
+    returning(ask.feeding ? comeBack : broughtBack, org, who, ask);
 
   const keepPrint: SpaceStore["keepPrint"] = (org, asker, { via, ...ask }) =>
     sql.withTransaction(
@@ -1733,6 +1783,11 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
       }),
     );
 
+  const serviceNoted: SpaceStore["serviceNoted"] = (org, by, note) =>
+    sql.withTransaction(
+      Effect.flatMap(bumped(org), (definition) => logged(org, "pause", by, definition, [note])),
+    );
+
   const setOne = Effect.fn("SpaceStore.setRoles")(function* (
     org: string,
     { space, person: to, roles: wanted, by, version, asOwner }: RolesGiven,
@@ -1890,6 +1945,7 @@ export const makeSqlSpaceStore = Effect.fn("SpaceStore.make")(function* (options
     takeBack,
     putBack,
     sift,
+    serviceNoted,
     keepPrint,
     rounds,
     history,

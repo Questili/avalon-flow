@@ -36,6 +36,8 @@ export interface FakeTool {
   readonly answer?: string;
   /** Every call fails with `answer`. */
   readonly fails?: boolean;
+  /** Answers with the file's `rows` of the `kind` asked for, page by page, newest state each call. */
+  readonly lists?: boolean;
   /** What the fake decision model answers for this tool; a question left out is "unsure". */
   readonly verdicts?: Partial<
     Record<
@@ -49,6 +51,12 @@ export interface FakeToolsState {
   readonly tools: ReadonlyArray<FakeTool>;
   /** The decision model fails, as when it is down: tools come in not looked at yet. */
   readonly modelDown?: boolean;
+  /** What a tool that `lists` holds, by kind. Each row has an `id`. */
+  readonly rows?: Readonly<Record<string, ReadonlyArray<Readonly<Record<string, unknown>>>>>;
+  /** The list breaks off after the first page, as when the vendor can't finish it. */
+  readonly cut?: boolean;
+  /** Every request is answered with this HTTP status: 401 a refused key, 503 a vendor that is down. */
+  readonly status?: number;
   readonly calls?: ReadonlyArray<{ readonly tool: string; readonly args: unknown }>;
 }
 
@@ -62,6 +70,25 @@ const read = (path: string): FakeToolsState => {
 
 const write = (path: string, state: FakeToolsState) =>
   NodeFS.writeFileSync(path, `${JSON.stringify(state, null, 2)}\n`);
+
+const PAGE = 200;
+/** One page after the row `cursor` names, in the order of the ids. */
+const page = ({ rows, cut }: FakeToolsState, args: Readonly<Record<string, unknown>>) => {
+  const all = (rows?.[String(args.kind)] ?? []).toSorted((a, b) =>
+    String(a.id) < String(b.id) ? -1 : 1,
+  );
+  const left = all.filter((row) => args.cursor === undefined || String(row.id) > `${args.cursor}`);
+  const items = left.slice(0, PAGE);
+  const more = left.length > items.length && cut !== true;
+  return {
+    kind: args.kind,
+    items,
+    ...(more ? { next: String(items.at(-1)!.id) } : {}),
+    whole: !more && cut !== true,
+  };
+};
+
+const asText = (value: unknown) => JSON.stringify(value);
 
 const serverFor = (path: string, tools: ReadonlyArray<FakeTool>) =>
   HttpRouter.toWebHandler(
@@ -89,6 +116,13 @@ const serverFor = (path: string, tools: ReadonlyArray<FakeTool>) =>
                   ...state,
                   calls: [...(state.calls ?? []), { tool: tool.name, args }],
                 });
+                if (tool.lists === true) {
+                  const structuredContent = page(state, args as Record<string, unknown>);
+                  return new McpSchema.CallToolResult({
+                    content: [{ type: "text", text: asText(structuredContent) }],
+                    structuredContent,
+                  });
+                }
                 return new McpSchema.CallToolResult({
                   content: [{ type: "text", text: tool.answer ?? `${tool.name}: done` }],
                   ...(tool.fails === true ? { isError: true } : {}),
@@ -117,7 +151,8 @@ export const makeFakeTools = (path: string) => {
       async (input: string | URL | Request, init?: RequestInit) => {
         const request = new Request(input, init);
         if (new URL(request.url).host !== FAKE_TOOLS_HOST) return fallback(request);
-        const tools = read(path).tools;
+        const { tools, status } = read(path);
+        if (status !== undefined) return new Response(null, { status });
         const key = JSON.stringify(tools);
         if (built?.key !== key) {
           await built?.server.dispose();

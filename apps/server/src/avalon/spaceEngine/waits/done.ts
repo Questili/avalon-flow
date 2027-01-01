@@ -115,7 +115,7 @@ export const sweepDone = Effect.fn("SpaceWaits.sweepDone")(function* (
           FROM avalon_engine_changes c JOIN avalon_engine_ids i ON i.rid = c.rid
             JOIN avalon_engine_kinds k ON k.kind = c.kind
           WHERE c.org_id = ${orgId} AND c.seq > ${cursor.seq} AND c.op = 'add'
-            AND c.via NOT GLOB 'import*'`).filter(
+            AND c.via NOT GLOB 'import*' AND c.via NOT GLOB 'sync*'`).filter(
           (one) => looked.has(one.kind) && !open.has(one.id) && !tracked.has(one.id),
         );
   const quickDone = yield* doneOf(quick);

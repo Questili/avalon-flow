@@ -247,6 +247,44 @@ bills says where it goes: the shop, the amount, who paid and that it is owed bac
   (`feeds/collectMail.ts`). The ledger notes sign-in mail and such a search doesn't, so every mail is
   checked for a code where it is opened, before a word of it is kept or sent to a model.
 
+### Kept up to date by an app
+
+An owner can have a connected service fill one of a Space's kinds and keep it in step
+(`spaceEngine/sync/`). In the code this is a **sync**, since "source" already means a Space's definition
+text. What is read, what fills what and how often sits beside the definition, as a mailbox does: a
+connection belongs to one company and changes without a check.
+
+- **No model reads it.** One read-only tool is asked for all its pages on a clock, through the
+  connection's own sign-in and guard (`spaceRead` in `ConnectionsService`), and only while an agent's
+  helper might run that tool unasked. Paused, signed out, changed or set to ask: it waits and says so.
+- **How often is each one's own choice,** 30 minutes unless an owner says otherwise, since a read costs the
+  service something too. "Late" is measured against it. After a failure it asks again sooner than a long
+  one would, then less and less often.
+- **Everything is read before anything is written.** A page that fails writes nothing. A list that
+  broke off updates what came, and only a list the service calls `whole` says what is gone.
+- **The service's own id decides which record a row is**, never its name. A hash of the mapped values is
+  kept beside each row, so the same answer twice writes nothing: no history, no refresh. `updatedAt` is not
+  looked at, as some services move it by themselves.
+- **Gone is not deleted.** A row no longer listed leaves lists and counts as an undone import does, keeps
+  its links and history, and comes back when it is listed again.
+- **What the service fills is closed here to everyone**, owner, agent, move, import and undo alike. The
+  store holds it (`sync/fed.ts`), after the engine decided, so the checker and its proofs know nothing of
+  it and no Space needs a new check. The fields beside them stay people's.
+- **The service acts, not the owner who set it up.** Otherwise that owner would never be told of a new
+  row. It reads only while they are still at owner level.
+- **The first fill is no news**, as an import isn't. Later reads are, under the limits every automation has.
+- **Hand-made records are put away when the first real rows arrive, not when it is set up**, so a key that
+  is wrong empties nothing. When not one of those rows can be kept, they come back in the same read and the
+  next one is still the first. Taking the service out brings exactly those back. Disconnecting leaves what
+  was read as ordinary records, marked as no longer kept.
+- **A value that doesn't fit is left blank**, and the row says why. Showing the old one would show what the
+  service no longer says.
+- **Written 250 at a time**, each part with what is known of its rows, so others can write in between and a
+  restart goes on from there.
+
+It fills text, numbers, money, dates, choices and yes/no. Links, people, files and steps need more than a
+value to be told. Kinds that are posted, repeat or are parts can't be kept this way.
+
 ## What a Space does by itself
 
 `automations` are part of the definition, so a Space arrives with them working. They are compiled,

@@ -8,6 +8,7 @@ import {
   AVALON_ENGINE_VIEW_RPC_SCOPES,
 } from "./avalonEngineViews.ts";
 import { AVALON_ENGINE_FEED_RPC_SCOPES, AvalonEngineFeedRpcs } from "./avalonEngineFeeds.ts";
+import { AVALON_ENGINE_SYNC_RPC_SCOPES, AvalonEngineSyncRpcs } from "./avalonEngineSync.ts";
 import {
   AvalonEngineTransferRpcs,
   AVALON_ENGINE_TRANSFER_RPC_SCOPES,
@@ -280,6 +281,7 @@ export const AvalonRpcs = [
   ...AvalonEngineTransferRpcs,
   ...AvalonEngineManyRpcs,
   ...AvalonEngineFeedRpcs,
+  ...AvalonEngineSyncRpcs,
   ...AvalonEngineSearchRpcs,
   ...AvalonEngineAdjustRpcs,
   ...AvalonEngineLiveRpcs,
@@ -318,6 +320,7 @@ export const AVALON_RPC_SCOPES = {
   ...AVALON_ENGINE_TRANSFER_RPC_SCOPES,
   ...AVALON_ENGINE_MANY_RPC_SCOPES,
   ...AVALON_ENGINE_FEED_RPC_SCOPES,
+  ...AVALON_ENGINE_SYNC_RPC_SCOPES,
   ...AVALON_ENGINE_SEARCH_RPC_SCOPES,
   ...AVALON_ENGINE_ADJUST_RPC_SCOPES,
   ...AVALON_ENGINE_LIVE_RPC_SCOPES,
@@ -536,6 +539,13 @@ const AVALON_RPC_ACCESS = {
   "avalon.engine.search": "person",
   // The company's mail is an owner's and one's own is the person's: `SpaceFeeds` checks which, each call.
   "avalon.engine.feeds": "person",
+  "avalon.engine.sync.list": "owner_level",
+  "avalon.engine.sync.try": "owner_level",
+  "avalon.engine.sync.save": "owner_level",
+  "avalon.engine.sync.turn": "owner_level",
+  "avalon.engine.sync.read": "person",
+  "avalon.engine.sync.link": "owner_level",
+  "avalon.engine.sources": "person",
   "avalon.engine.feedTry": "person",
   "avalon.engine.feedSave": "person",
   "avalon.engine.feedTurn": "person",
@@ -914,6 +924,13 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.engine.act": "avalon-spaces",
   "avalon.engine.history": "avalon-spaces",
   "avalon.engine.feeds": "avalon-spaces",
+  "avalon.engine.sync.list": "avalon-spaces",
+  "avalon.engine.sync.try": "avalon-spaces",
+  "avalon.engine.sync.save": "avalon-spaces",
+  "avalon.engine.sync.turn": "avalon-spaces",
+  "avalon.engine.sync.read": "avalon-spaces",
+  "avalon.engine.sync.link": "avalon-spaces",
+  "avalon.engine.sources": "avalon-spaces",
   "avalon.engine.feedTry": "avalon-spaces",
   "avalon.engine.feedSave": "avalon-spaces",
   "avalon.engine.feedTurn": "avalon-spaces",

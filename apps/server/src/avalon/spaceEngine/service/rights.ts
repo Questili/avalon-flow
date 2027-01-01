@@ -2,6 +2,7 @@ import { canHave, grantsOf, listOpen, maySet, mayRead } from "../engine.ts";
 import type { C, CGrant, CList, Node } from "../lang.ts";
 import { isKeptIn } from "../promises/builtIn.ts";
 import { isWholeValue, knows, leavesOut } from "../sight.ts";
+import { fedIn } from "../sync/fed.ts";
 import type { RawRow, Who } from "../types.ts";
 
 /** The person fields a role's `see` holds to whoever is asking: "funded_by = me and hidden = 'no'". */
@@ -23,6 +24,8 @@ export const rightsOf = (c: C, who: Who) => {
   /** Not for a kind nobody meets yet, nor a step that only files something under one. */
   const stands = (kind: string, act: string) => {
     if (!Object.hasOwn(c.kinds, kind)) return false;
+    // What a service keeps is added and removed there.
+    if ((act === "add" || act === "reverse") && fedIn(c, kind) !== undefined) return false;
     const moves = c.kinds[kind]!.d.moves;
     return moves?.[act] === undefined || Object.hasOwn(moves, act);
   };
@@ -49,6 +52,7 @@ export const rightsOf = (c: C, who: Who) => {
     /** Fields this person could fill while doing this, on any record or on this one. */
     fills: (kind: string, act: string, name: string, row?: RawRow) =>
       !isKeptIn(kind, name) &&
+      fedIn(c, kind)?.fields.has(name) !== true &&
       !c.kinds[kind]!.fields[name]?.d.auto &&
       (who.owner ||
         grantsOf(c, who, kind).some(

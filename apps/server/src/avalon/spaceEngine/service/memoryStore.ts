@@ -655,6 +655,7 @@ export const makeMemoryStore = (options: {
         const { company, state } = roomOf(org);
         return addsNow(company.c, state, who, id);
       }),
+    serviceNoted: () => Effect.void,
     takeBack: (org, who, ask) => returning(takeBack, org, who, ask),
     putBack: (org, who, ask) => returning(putBack, org, who, ask),
     keepPrint: Effect.fn("MemoryStore.keepPrint")(function* (org, who, { via, ...ask }) {

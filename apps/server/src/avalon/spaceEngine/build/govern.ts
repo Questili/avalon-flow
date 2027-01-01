@@ -17,6 +17,7 @@ import { awakeSources, awakeWith } from "../asleep.ts";
 import { compileSources } from "../company.ts";
 import type { Def } from "../lang.ts";
 import { iconPart } from "../service/icons.ts";
+import { kindWords } from "../service/words.ts";
 import { cantAdd, leastFirst, needsOf } from "../roleNeeds.ts";
 import { heldIn, offeredIn, withAlso } from "../roles.ts";
 import type { Company, HeldRole, RolesGiven, Source, SpaceNote, SpaceStore } from "../types.ts";
@@ -805,6 +806,11 @@ export const makeSpaceGovern = (deps: Governing) => {
     const found = yield* store.notes(asker.orgId, input.space, input.before);
     const { named } = yield* naming(asker.orgId);
     const last = found.at(-1);
+    const own = found.some(({ note }) => note.did === "service")
+      ? (yield* store.company(asker.orgId)).sources.filter((one) => one.space === input.space)
+      : [];
+    const kinds = defsOf(own).get(input.space)?.kinds;
+    const many = (kind: string) => kindWords(kind, kinds?.[kind]).many;
     return {
       notes: found.map(({ seq, at, by, note }): AvalonEngineNote => ({
         seq,
@@ -813,7 +819,7 @@ export const makeSpaceGovern = (deps: Governing) => {
           note.did === "published" && note.ready?.automatic
             ? { id: "avalon", name: "Avalon Flow" }
             : named(by),
-        say: noteSays(note, (id) => named(id).name),
+        say: noteSays(note, (id) => named(id).name, many),
       })),
       ...(last === undefined || found.length < NOTES_PAGE ? {} : { next: last.seq }),
     };
@@ -1260,7 +1266,11 @@ const quieted = ({ quiet }: { readonly quiet?: number }) =>
   quiet === undefined
     ? ""
     : ` Reminders stopped for ${quiet === 1 ? "1 open thing" : `${quiet} open things`}.`;
-const noteSays = (note: SpaceNote, name: (id: string) => string): string => {
+const noteSays = (
+  note: SpaceNote,
+  name: (id: string) => string,
+  many: (kind: string) => string,
+): string => {
   switch (note.did) {
     case "published":
       if (note.ready?.automatic) return `Updated automatically to version ${note.version}.`;
@@ -1289,6 +1299,23 @@ const noteSays = (note: SpaceNote, name: (id: string) => string): string => {
         ...(gave ? [`Gave ${who} ${gave}`] : []),
         ...(took ? [`Took ${took} from ${who}`] : []),
       ].join(". ")}.`;
+    }
+    case "service": {
+      const list = many(note.kind);
+      switch (note.act) {
+        case "began":
+          return `Began keeping ${list} up to date from ${note.label}.`;
+        case "changed":
+          return `Changed how ${list} are read from ${note.label}.`;
+        case "paused":
+          return `Stopped reading ${list} from ${note.label} for now.`;
+        case "resumed":
+          return `Began reading ${list} from ${note.label} again.`;
+        case "ended":
+          return `Disconnected ${list} from ${note.label}. What was read stays.`;
+        case "removed":
+          return `Took out what ${note.label} brought into ${list}.`;
+      }
     }
   }
 };

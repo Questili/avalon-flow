@@ -126,6 +126,9 @@ kv device add web2 --web                               # another browser of the 
   Each tool's `verdicts` is what the decision model answers about it (a question left out is
   unsure); `"modelDown": true` makes it fail, so new tools come in not looked
   at yet. A new `set` is the vendor changing its tools: `refreshTools` re-lists them.
+  A tool with `"lists": true` answers the file's `rows` of the `kind` it is asked for, 200 a page,
+  for a Space kept in step with a service; `"cut": true` breaks the list off and `"status": 503`
+  (or 401) takes the vendor down.
 - Pushes never leave the machine: the server writes what it would send to APNs or FCM to
   `avalon-push-capture.jsonl`. `push tap` feeds one through `avalonPushPayload.ts`'s
   `avalonNotificationRoute`, the function the phone runs on a tap, so a landing is proven by a push,

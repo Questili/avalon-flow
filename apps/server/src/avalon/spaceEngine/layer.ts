@@ -9,6 +9,7 @@ import * as SpacePrints from "./prints/SpacePrints.ts";
 import * as SpaceSearch from "./search/SpaceSearch.ts";
 import * as SpaceEngine from "./service/SpaceEngine.ts";
 import * as SpaceRecords from "./service/SpaceRecords.ts";
+import * as SpaceSync from "./sync/SpaceSync.ts";
 import * as SpaceTransfer from "./transfer/SpaceTransfer.ts";
 import * as SpaceTriggers from "./triggers/SpaceTriggers.ts";
 import * as SpaceWaits from "./waits/service.ts";
@@ -36,4 +37,5 @@ export const chatLayer = Layer.mergeAll(
   SpaceWaits.layer,
   SpaceTriggers.layer,
   SpaceFeeds.layer,
+  SpaceSync.layer,
 );

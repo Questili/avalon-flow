@@ -2094,7 +2094,9 @@ describe("SpaceTriggers", () => {
       const said = triggers.runs(as(rhea), { orgId, triggerId: look.triggerId });
       assert.deepStrictEqual(
         (yield* said).runs.map((run) => run.summary),
-        ["2 came from a file, an older list or a new version of the Space. Nobody was told."],
+        [
+          "2 came from a file, a connected service, an older list or a new version of the Space. Nobody was told.",
+        ],
       );
 
       yield* lend("Crane");
