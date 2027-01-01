@@ -15,8 +15,8 @@ it("guides a signed-out owner directly without telling them to ask the owner", (
   expect(detail).toMatch(/Your devices/i);
 });
 
-it("aligns the ways in to Join your team, Enter pairing code, and recovery codes", () => {
+it("aligns the ways in to Join your team, Enter a link, and recovery codes", () => {
   expect(m(AVALON_JOIN_TEAM)).toBe("Join your team");
-  expect(m(CONNECT_TO_TEAM)).toBe("Enter pairing code");
+  expect(m(CONNECT_TO_TEAM)).toBe("Enter a link");
   expect(m(AVALON_JOIN_FIELD)).toMatch(/recovery code/i);
 });

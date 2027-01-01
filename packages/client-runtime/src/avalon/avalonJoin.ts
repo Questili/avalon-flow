@@ -88,9 +88,9 @@ export function avalonBrowserJoinStanding(
 }
 
 const AVALON_JOIN_NO_LINK = msg(
-  "That doesn't look like a join link. Paste the whole link your team sent you.",
+  "That doesn't look like an invite link. Paste the whole link your team sent you.",
 );
-const AVALON_JOIN_AMBIGUOUS = msg("There is more than one link here. Paste just the join link.");
+const AVALON_JOIN_AMBIGUOUS = msg("There is more than one link here. Paste just the invite link.");
 const AVALON_JOIN_INSECURE = msg(
   "That link starts with http://, so it isn't safe to sign in with. Ask whoever sent it for a link that starts with https://.",
 );
@@ -165,10 +165,10 @@ export const avalonAccessEndedCopy = (device: "browser" | "phone", left = false)
         detail:
           device === "phone"
             ? msg(
-                "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+                "This phone is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new invite link: opening it brings you back with your chats and tasks.",
               )
             : msg(
-                "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new join link: opening it brings you back with your chats and tasks.",
+                "This browser is signed out of your team's Avalon Flow. To come back, ask whoever runs it for a new invite link: opening it brings you back with your chats and tasks.",
               ),
         action: msg("Join with a new link"),
       } as const)
@@ -177,10 +177,10 @@ export const avalonAccessEndedCopy = (device: "browser" | "phone", left = false)
         detail:
           device === "phone"
             ? msg(
-                "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+                "Whoever runs your team's Avalon Flow removed your access or signed this phone out. Ask them for a new invite link: opening it brings you back with your chats and tasks.",
               )
             : msg(
-                "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new join link: opening it brings you back with your chats and tasks.",
+                "Whoever runs your team's Avalon Flow removed your access or signed this browser out. Ask them for a new invite link: opening it brings you back with your chats and tasks.",
               ),
         action: msg("Join with a new link"),
       } as const);

@@ -201,7 +201,6 @@ function hostActions(
     .map((id) => AVALON_DEFERRAL_ACTIONS[id]);
 }
 
-// Whole formatted strings only: Hermes leaves out `hour` and `minute` from `formatToParts`.
 const formatters = new Map<string, { date: Intl.DateTimeFormat; time: Intl.DateTimeFormat }>();
 function formattersFor(timeZone: string | undefined) {
   // Keyed by the resolved zone, so a device that changes timezone gets fresh formatters.

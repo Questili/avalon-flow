@@ -34,6 +34,7 @@ import type {
   AvalonConnectionSetSendFrom,
   AvalonConnectionSetSendFromInput,
 } from "@t3tools/contracts/avalonConnections";
+import { AVALON_NO_ADDRESS_REFUSAL } from "@t3tools/contracts/avalonLead";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
@@ -67,6 +68,8 @@ export interface AvalonChoiceCardView {
   /** Asked for someone else: who asks, and through which agent, shown above the question. */
   readonly askedBy: string | null;
   readonly question: string;
+  /** The question as it was asked, which an answered card's title no longer says. */
+  readonly asked: string;
   readonly detail: string | null;
   readonly options: ReadonlyArray<{
     readonly id: string;
@@ -830,12 +833,14 @@ export function avalonChoiceCardView(
           card.answer !== null || widget.closedAt !== null || card.send.outcome != null,
           resolve,
         );
+  const question = line(callQuestion(card.question, card.send, resolve));
   return {
     orgId: widget.orgId,
     widgetId: widget.widgetId,
     chatId: widget.chatId,
     messageId: widget.messageId,
     revision: widget.revision,
+    asked: question,
     askedBy: by === undefined ? null : line(by),
     // Answered, the title says what happened, never the question it asked.
     question:
@@ -843,7 +848,7 @@ export function avalonChoiceCardView(
         ? sentTitle(card.send)
         : card.answer !== null && card.outcome !== undefined
           ? line(card.outcome.title)
-          : line(callQuestion(card.question, card.send, resolve)),
+          : question,
     outcome:
       card.answer === null || card.outcome === undefined
         ? null
@@ -1416,6 +1421,28 @@ export function avalonSendEditBound(
     : { revision: editing.revision, ready: true, review: false };
 }
 
+/** Send pressed with nobody in To: the editor to open there, saying so; null when somebody is. */
+export function avalonSendEditMissingTo(
+  view: AvalonChoiceCardView,
+  editing: AvalonSendEditing | null,
+  ack: AvalonSendEditAck | null,
+): AvalonSendEditing | null {
+  const open = editing ?? avalonSendEditStart(view, ack);
+  return open === null || addresses(open.draft.to).length > 0
+    ? null
+    : { ...open, problem: AVALON_NO_ADDRESS_REFUSAL };
+}
+
+/** Where the editor says its problem: an empty To beside To until it is filled, the rest below. */
+export function avalonSendEditProblem(editing: AvalonSendEditing): {
+  readonly to: string | null;
+  readonly below: string | null;
+} {
+  const { problem, draft } = editing;
+  if (problem !== AVALON_NO_ADDRESS_REFUSAL) return { to: null, below: problem };
+  return { to: addresses(draft.to).length === 0 ? problem : null, below: null };
+}
+
 /** The edited mail as the host takes it, for the card Send is bound to; the host checks it. */
 export function avalonSendEditInput(
   view: Pick<AvalonChoiceCardView, "orgId" | "widgetId" | "revision">,
@@ -1657,7 +1684,7 @@ export function avalonReviewStatusLine(
 /** The folded line's two halves: what became of it, and what it was about when that says too little. */
 export function avalonReviewStatusSaid(
   view: AvalonChoiceCardView,
-  line: AvalonReviewStatusLine,
+  ended: AvalonReviewStatusLine,
   said: {
     /** "Email to anita@…", for a mail. */
     readonly about: string | null;
@@ -1667,11 +1694,14 @@ export function avalonReviewStatusSaid(
 ): { readonly status: string; readonly summary: string | null } {
   const answer = view.send?.answer;
   if (answer?.warn === true) return { status: answer.text, summary: said.about };
-  if (said.undone !== null) return { status: said.undone, summary: said.about };
-  const status = said.ended ?? line.text;
+  const status = said.undone ?? said.ended ?? ended.text;
+  const did = view.outcome;
   // "Set" or "Started" alone leaves out who and when, which its text says.
-  const bare = view.outcome !== null && status === view.outcome.title && !status.includes(" ");
-  return { status, summary: bare ? view.outcome.text : said.about };
+  if (did !== null && status === did.title && !status.includes(" "))
+    return { status, summary: did.text };
+  // "You answered “Yes”" alone doesn't say to what; an act's own outcome does.
+  const says = did !== null && (status === did.title || status === did.text);
+  return { status, summary: said.about ?? (says ? null : view.asked) };
 }
 
 /**
@@ -1714,7 +1744,10 @@ export function avalonSettledRunLine(
       const { outcome } = view;
       const to = view.send?.edit?.to;
       if (to) return to;
-      if (tone !== "done" || outcome === null || saysOnlyChoice(view)) return view.question;
+      // A plain answer: "Yes" alone doesn't say to what.
+      if (saysOnlyChoice(view) || (outcome !== null && line(outcome.text) === view.answer?.label))
+        return view.asked;
+      if (tone !== "done" || outcome === null) return view.question;
       // "Recorded" alone leaves out what was, which its text says.
       return outcome.title.includes(" ") ? outcome.title : outcome.text;
     })
@@ -1813,8 +1846,10 @@ export function avalonChoiceCardActions(options: {
     readonly ticked: (ticked: AvalonSendTry | null) => void;
     readonly off: (off: ReadonlyArray<string>) => void;
   };
+  /** Reads a card shown by id again (`rereadAvalonAsk`); a chat's stream brings its own. */
+  readonly reread?: (() => void | Promise<void>) | undefined;
 }) {
-  const { choice, environmentId, taps, state, commands, set } = options;
+  const { choice, environmentId, taps, state, commands, set, reread } = options;
   const shownEdit = state.editing;
   const editBound = shownEdit === null ? null : avalonSendEditBound(shownEdit, choice);
   const warnedView = avalonSendEditWarned(choice, shownEdit, new Date(state.nowMs));
@@ -1875,6 +1910,12 @@ export function avalonChoiceCardActions(options: {
     );
   };
 
+  /** What the host took stays busy until the card shows it; a refusal is said at once. */
+  const rereadAfter = async (took: boolean) => {
+    const read = reread?.();
+    if (took) await read;
+  };
+
   const pickFrom = async (choiceId: string) => {
     if (state.switching || state.pending !== null) return;
     set.switching(true);
@@ -1891,6 +1932,7 @@ export function avalonChoiceCardActions(options: {
       }),
       "change who it's from",
     );
+    await rereadAfter(failed === null);
     set.switching(false);
     set.switchProblem(failed);
   };
@@ -1918,6 +1960,7 @@ export function avalonChoiceCardActions(options: {
         ? avalonSendEditRefused(shownEdit, choice, squashAtomCommandFailure(result))
         : null,
     );
+    void reread?.();
   };
   /** Save closes the editor; a save on leaving keeps it open over the saved card. */
   const saveEdit = async (stay = false) => {
@@ -1928,6 +1971,7 @@ export function avalonChoiceCardActions(options: {
       environmentId,
       input: avalonSendEditSaveInput(choice, shownEdit),
     });
+    await rereadAfter(AsyncResult.isSuccess(result));
     set.editBusy(null);
     if (AsyncResult.isFailure(result))
       return settle(avalonSendEditRefused(shownEdit, choice, squashAtomCommandFailure(result)));
@@ -1940,6 +1984,7 @@ export function avalonChoiceCardActions(options: {
     if (input === null) return settle(null);
     set.editBusy("discarding");
     const result = await commands.saveEdited({ environmentId, input });
+    await rereadAfter(AsyncResult.isSuccess(result));
     set.editBusy(null);
     if (AsyncResult.isSuccess(result)) set.ack({ revision: result.value.revision, saved: null });
     settle(

@@ -184,7 +184,7 @@ export function AvalonSignedOutHost(props: {
   );
 }
 
-/** "Enter pairing code", opening the pairing dialog. */
+/** "Enter a link", opening the pairing dialog. */
 export function AvalonConnectServerButton(props: {
   readonly label?: string;
   readonly variant?: "default" | "outline";

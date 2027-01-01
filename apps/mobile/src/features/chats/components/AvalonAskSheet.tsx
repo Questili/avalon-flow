@@ -3,6 +3,7 @@ import type { AvalonAskId, AvalonPersonId } from "@t3tools/contracts/avalonChat"
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { rereadAvalonAsk } from "@t3tools/client-runtime/avalon/avalonAskRead";
 import { avalonChoiceCardView } from "@t3tools/client-runtime/avalon/avalonChoicePresentation";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
 import { useGT, useMessages } from "gt-react-native";
@@ -132,8 +133,8 @@ export function AvalonAskSheet(props: {
                 direct={card.ask.chatId === props.chatId ? props.direct : undefined}
                 onOpenLink={props.onOpenLink}
                 onTapped={() => {
-                  reread();
                   props.onTapped?.();
+                  return rereadAvalonAsk(appAtomRegistry, read);
                 }}
               />
             </AvalonFeedReveal>

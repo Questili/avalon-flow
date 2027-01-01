@@ -52,6 +52,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import { AvalonChatHub } from "../chat/AvalonChatHub.ts";
 import * as AttachmentStore from "../chat/AvalonAttachmentStore.ts";
 import { type McpCapability, McpInvocationContext } from "../../mcp/McpInvocationContext.ts";
 import { turnAsker, turnAudience } from "../lead/Audience.ts";
@@ -2357,12 +2358,19 @@ it.effect(
         render: card(first),
       });
       const before = (yield* asks.read(asked.askId, [rhea])).widget;
+      const rows = yield* (yield* AvalonChatHub).subscribeWaiting(orgId);
       const revised = yield* asks.revise({
         orgId,
         askId: asked.askId,
         expectedRevision: before.revision,
         render: card(second),
       });
+      // Its row on Notifications says the new words too.
+      assert.propertyVal(
+        Option.getOrThrow(yield* Stream.runHead(rows)),
+        "question",
+        `Done with ${second.title}?`,
+      );
       const after = (yield* asks.read(asked.askId, [rhea])).widget;
       assert.strictEqual(after.widgetId, before.widgetId);
       assert.strictEqual(revised.revision, after.revision);
@@ -2438,7 +2446,7 @@ it.effect(
         "reason",
         "not_allowed",
       );
-    }).pipe(Effect.provide(layer)),
+    }).pipe(Effect.scoped, Effect.provide(layer)),
 );
 
 it.effect(

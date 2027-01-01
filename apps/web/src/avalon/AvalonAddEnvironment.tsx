@@ -22,7 +22,7 @@ export function AvalonJoinLinkHint(props: { readonly routeTarget: unknown }) {
   if (props.routeTarget !== null || !avalonWebAcceptsPastedJoinLinks()) return null;
   return (
     <span className="mt-1 block text-2xs text-muted-foreground">
-      <T>Paste your team's join link into Host and leave the pairing code blank.</T>
+      <T>Paste your team's invite link into Host and leave the pairing code blank.</T>
     </span>
   );
 }

@@ -66,7 +66,7 @@ export const AvalonWidgetView = memo(function AvalonWidgetView(props: {
   /** The message's own long press, for a card that takes presses across its whole face. */
   readonly onLongPress?: () => void;
   /** After a tap on an ask read by id, which no chat stream refreshes. */
-  readonly onTapped?: () => void;
+  readonly onTapped?: () => void | Promise<void>;
   /** The card sits in a direct chat, where a question for the reader alone needn't say so. */
   readonly direct?: boolean | undefined;
   /** Files a mail card opens itself (`avalonMailedPapers`). */
