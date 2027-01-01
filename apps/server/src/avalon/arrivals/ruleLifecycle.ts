@@ -94,7 +94,8 @@ export const releaseLimitHeld = Effect.fn("AvalonMailRules.releaseLimitHeld")(fu
       connectionId: rule.connectionId,
       hasFile: hasFile === null ? null : hasFile === 1,
     };
-    if (!copies.has(key) && matchMailRule(filter, mail, { subject: "defer" }) === "match")
+    // A failed sender check is only ever held here once a person let it through ("Run them").
+    if (!copies.has(key) && matchMailRule(filter, mail, { subject: "defer" }) !== "no_match")
       copies.set(key, arrivalId);
   }
   if (copies.size > 0)

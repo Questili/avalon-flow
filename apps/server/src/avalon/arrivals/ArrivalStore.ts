@@ -14,11 +14,14 @@ import { contactsAt, papersNamed } from "./spaceMatches.ts";
 
 /**
  * A watched mailbox gets one row per message. The ledger keeps sender address, class, reason
- * and provider ids, never a subject or body, for 30 days.
+ * and provider ids, never a subject or body, for 30 days; a rule's mail can stay longer, below.
  */
 const KEEP_MS = 30 * DAY_MS;
-/** Mail held at a rule's limit waits for next month: a 31-day one, and a server off over the 1st. */
-const KEEP_LIMIT_HELD_MS = 35 * DAY_MS;
+/**
+ * Mail held at a rule's limit waits for next month: a 31-day one, and a server off over the 1st.
+ * It stays as long once it has run, since clearing a mail clears its run from the rule's list.
+ */
+export const KEEP_RULE_MAIL_MS = 35 * DAY_MS;
 /** A message that keeps failing to read is retried later each time, then daily; never dropped. */
 const PARKED_RETRY_MS = [MINUTE_MS, 5 * MINUTE_MS, 30 * MINUTE_MS, 2 * HOUR_MS, DAY_MS];
 const PARKED_PER_READ = 20;
@@ -254,7 +257,11 @@ export const prune = Effect.fn("AvalonArrivalStore.prune")(function* (now: numbe
   // Retention scans every org, bounded by the batch.
   yield* sql`DELETE FROM avalon_arrivals WHERE rowid IN (SELECT rowid FROM avalon_arrivals
       WHERE noticed_at < ${now - KEEP_MS} AND state != 'parked'
-        AND (rule_state IS NOT 'held_cap' OR noticed_at < ${now - KEEP_LIMIT_HELD_MS})
+        AND (noticed_at < ${now - KEEP_RULE_MAIL_MS} OR (rule_state IS NOT 'held_cap'
+          AND NOT EXISTS (SELECT 1 FROM avalon_mail_rule_runs r
+            JOIN avalon_events e ON e.org_id = r.org_id AND e.event_id = r.event_id
+            WHERE r.org_id = avalon_arrivals.org_id AND r.arrival_id = avalon_arrivals.arrival_id
+              AND e.received_at >= ${now - KEEP_MS})))
         AND (((class IS NOT 'gap' AND state != 'new') OR retry_at IS NULL) AND state != 'looking' OR NOT EXISTS (
           SELECT 1 FROM avalon_connections c WHERE c.org_id = avalon_arrivals.org_id
             AND c.connection_id = avalon_arrivals.connection_id AND c.removed_at IS NULL

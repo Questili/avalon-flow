@@ -44,6 +44,7 @@ import { DAY_MS } from "../durations.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { holdsSql } from "../people/handoverRows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
+import { KEEP_RULE_MAIL_MS } from "./ArrivalStore.ts";
 import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, keepLimitHeld, stopQueuedRuleMail } from "./ruleLifecycle.ts";
@@ -538,7 +539,7 @@ const make = Effect.gen(function* () {
     const { personId, row } = yield* ownerOrMaker(people, input);
     // Its runs name the mailbox's senders: only while its maker still reads that mailbox.
     yield* checkMailRuleMaker(input.orgId, personId, row.connectionId);
-    const since = (yield* Clock.currentTimeMillis) - KEEP_MS;
+    const since = (yield* Clock.currentTimeMillis) - KEEP_RULE_MAIL_MS;
     type Entry = AvalonMailRuleHistory["entries"][number];
     type MailEntry = Extract<Entry, { kind: "mail" }>;
     // `counted_only`: a long run names its first mails to the agent and only counts the rest.
