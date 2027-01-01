@@ -5,7 +5,7 @@ import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCos
 import type { EnvironmentPresentation } from "../state/environments";
 import { useRouter } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { ProviderAuthenticationSection } from "../components/settings/ProviderAuthenticationSection";
 import { SettingsGroup } from "../components/settings/SettingsGroup";
@@ -48,12 +48,13 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
   // None is ready here, but Settings can install one or turn it on.
   const setsUp = loaded && ready.length === 0 && shown.length > 0 && !readOnly;
   const connected = useAvalonAgentModels(environmentId).offered.length > 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the provider's own page finishes the sign-in, so only the host's list says when to go on
-  useEffect(() => {
-    if (connected) close();
-  }, [connected]);
   const popup = useRef<HTMLDivElement>(null);
   const guard = useAvalonModalCloseGuardHost(popup, (open) => open || close());
+  const goOn = useEffectEvent(() => guard.close());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the provider's own page finishes the sign-in, so only the host's list says when to go on
+  useEffect(() => {
+    if (connected) goOn();
+  }, [connected]);
   return (
     <Dialog
       open

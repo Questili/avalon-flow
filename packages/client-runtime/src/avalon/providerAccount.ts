@@ -103,6 +103,8 @@ type AccountServer = Pick<
   "startProviderInstall" | "mutateProviderInstance" | "refreshProviders" | "providerInstallState"
 >;
 
+type AccountAction = "enable" | "install" | "save" | "remove" | "connect";
+
 export function useProviderAccount(
   server: AccountServer,
   environmentId: EnvironmentId,
@@ -114,7 +116,9 @@ export function useProviderAccount(
   const [key, setKey] = useState("");
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
-  const [busy, setBusy] = useState(false);
+  const [running, setRunning] = useState<AccountAction | null>(null);
+  const busy = running !== null;
+  const saving = running === "save" || running === "remove";
   const [failed, setFailed] = useState(false);
   const url = endpoint ?? account.baseUrl;
   const invalid = account.validate(key, url);
@@ -130,9 +134,9 @@ export function useProviderAccount(
   const options = { reportFailure: false, reportDefect: false };
   const ready = provider.status === "ready" && provider.auth.status === "authenticated";
   const configured = provider.setup?.apiKey === "configured";
-  async function run(action: "enable" | "install" | "save" | "remove" | "connect") {
+  async function run(action: AccountAction) {
     if (busy || installing || (action === "save" && (invalid || !key.trim()))) return;
-    setBusy(true);
+    setRunning(action);
     setFailed(false);
     const result =
       action === "install"
@@ -161,12 +165,13 @@ export function useProviderAccount(
               },
               options,
             );
-    if (result._tag === "Success") {
+    if (result._tag !== "Success") setFailed(true);
+    else if (action === "save" || action === "remove") {
       setKey("");
       setEndpoint(null);
       setRevision((value) => value + 1);
-    } else setFailed(true);
-    setBusy(false);
+    }
+    setRunning(null);
   }
   return {
     key,
@@ -183,6 +188,8 @@ export function useProviderAccount(
     configured,
     hasKey: account.hasKey,
     busy: busy || installing,
+    /** A save or remove is running; nothing else touches what is typed. */
+    saving,
     installing,
     installMessage: state?.message,
     /** Something typed here isn't saved. */

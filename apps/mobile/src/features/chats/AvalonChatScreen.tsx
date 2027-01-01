@@ -1713,12 +1713,18 @@ function AvalonChatFeed(props: {
 
   // A chat that stops taking messages loses its composer, and the edit in it.
   if (editing !== null && !canReply) setEditing(null);
-  const openEditMessage = (message: AvalonMessage) => {
-    composerRef.current?.settle();
-    setEditError(null);
-    setEditTyped(false);
-    setEditing(message);
-  };
+  // Rows the list hasn't drawn again still see what is being edited now.
+  const openEditMessage = useEffectEvent((message: AvalonMessage) => {
+    if (savingEdit || editing?.messageId === message.messageId) return;
+    const open = () => {
+      composerRef.current?.settle();
+      setEditError(null);
+      setEditTyped(false);
+      setEditing(message);
+    };
+    if (editing !== null && editTyped) askAvalonDiscard(open);
+    else open();
+  });
 
   // The chat itself can still be left while an edit saves.
   useAvalonAskBeforeDiscard(editing !== null && editTyped && !savingEdit);

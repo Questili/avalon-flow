@@ -58,6 +58,8 @@ const { drawn, source, stub, box, chatEnv, phone } = vi.hoisted(() => {
       edits: new Map<string, (() => void) | null>(),
       editing: null as AvalonComposerEditing | null,
       back: null as (() => boolean) | null,
+      /** What Discard does, for each time the chat asked. */
+      discards: [] as Array<() => void>,
       command: (_input: unknown): Promise<unknown> => new Promise(() => {}),
       markRead: (_seq: number): unknown => null,
       pages: [] as Array<number>,
@@ -388,7 +390,12 @@ vi.mock("./components/AvalonScreenState", async () => {
   });
 });
 vi.mock("./components/AvalonTurnReceiptSheet", () => stub());
-vi.mock("./components/AvalonWorkPieces", () => stub({ useAvalonAskBeforeDiscard: () => () => {} }));
+vi.mock("./components/AvalonWorkPieces", () =>
+  stub({
+    useAvalonAskBeforeDiscard: () => () => {},
+    askAvalonDiscard: (discard: () => void) => void phone.discards.push(discard),
+  }),
+);
 vi.mock("./components/avalonTaskDiscussWords", () => stub());
 vi.mock("./components/avalonTextGrows", () => stub());
 vi.mock("./notifications/AvalonChatPushWatch", () => stub());
@@ -645,7 +652,7 @@ describe("what an open chat counts as read", () => {
 
 it("edits a message in the composer over the dimmed feed, and keeps the words when a save fails", async () => {
   const registry = source.registry as AtomRegistry.AtomRegistry;
-  const [first] = makeAvalonFixtureMessages(1);
+  const [first, next] = makeAvalonFixtureMessages(2);
   const message = {
     ...first!,
     chatId: CHAT,
@@ -656,13 +663,14 @@ it("edits a message in the composer over the dimmed feed, and keeps the words wh
     widgetId: null,
     body: "Still have one free burrito",
   } as unknown as typeof first & {};
+  const second = { ...message, messageId: next!.messageId, seq: next!.seq, body: "And a taco" };
   registry.set(
     source.chat as Atom.Writable<unknown>,
-    synced({ ...emptyAvalonChat, messages: [message], contiguousSeq: message.seq }),
+    synced({ ...emptyAvalonChat, messages: [message, second], contiguousSeq: second.seq }),
   );
   registry.set(
     source.inbox as Atom.Writable<unknown>,
-    synced({ chats: [summary(CHAT, message.seq)], waiting: [] }),
+    synced({ chats: [summary(CHAT, second.seq)], waiting: [] }),
   );
   const host = document.createElement("div");
   const root = createRoot(host);
@@ -676,7 +684,7 @@ it("edits a message in the composer over the dimmed feed, and keeps the words wh
     ),
   );
   const scrim = () => host.querySelector<HTMLButtonElement>("button[class~='bg-black/35']");
-  const edit = () => act(async () => phone.edits.get(message.messageId)!());
+  const edit = ({ messageId } = message) => act(async () => phone.edits.get(messageId)!());
   expect([phone.editing, scrim(), phone.back]).toEqual([null, null, null]);
 
   await edit();
@@ -713,6 +721,17 @@ it("edits a message in the composer over the dimmed feed, and keeps the words wh
     { environmentId: "env-1", input },
     { environmentId: "env-1", input },
   ]);
+
+  // Half typed: Edit on it again changes nothing, and Edit on another asks first.
+  await edit();
+  await act(async () => phone.editing!.onTyped(true));
+  await edit();
+  expect(phone.discards).toHaveLength(0);
+  await edit(second);
+  expect(phone.editing).toMatchObject({ messageId: message.messageId });
+  expect(phone.discards).toHaveLength(1);
+  await act(async () => phone.discards[0]!());
+  expect(phone.editing).toMatchObject({ messageId: second.messageId, body: "And a taco" });
   await act(async () => root.unmount());
 });
 
