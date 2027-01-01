@@ -756,6 +756,35 @@
               This step can take a while with a lot of chat history. T3 Code opens when it's done.
             </p>
           </div>
+          <!-- Avalon: a slow start says so while the app's code is on its way, then AvalonOpening
+          carries on in the same place. English, as no language has loaded. The desktop has its own. -->
+          <p id="boot-shell-slow" role="status">
+            <span>This is taking longer than usual.</span>
+          </p>
+          <style>
+            #boot-shell-slow {
+              position: absolute;
+              top: calc(100% + 8px);
+              width: min(280px, 80vw);
+              margin: 0;
+              text-align: center;
+              font-size: 14px;
+              line-height: 20px;
+              opacity: 0.7;
+            }
+            #boot-shell-slow > span {
+              visibility: hidden;
+              animation: boot-shell-slow 1ms 4s forwards;
+            }
+            @keyframes boot-shell-slow {
+              to {
+                visibility: visible;
+              }
+            }
+          </style>
+          <script>
+            if (window.desktopBridge) document.getElementById("boot-shell-slow").remove();
+          </script>
         </div>
       </div>
     </div>
