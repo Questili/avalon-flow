@@ -94,7 +94,7 @@ describe("a Space's page at first sight", () => {
 
   it("keeps every number of a record's page, a search or not, and its charts below its lists", () => {
     const { blocks } = AVALON_ENGINE_SAMPLES.invoiceRecord;
-    const items = ["a", "b", "c", "d", "e", "f", "g"].map((name) => total(name, 3));
+    const items = [...["a", "b", "c", "d", "e", "f"].map((name) => total(name, 3)), total("z", 0)];
     const own = spaceLook(
       {
         ...AVALON_ENGINE_SAMPLES.invoiceRecord,
@@ -113,6 +113,9 @@ describe("a Space's page at first sight", () => {
     expect(panelIn(pageOf(none, chart("months", months("won")), mine!))).toBeUndefined();
     expect(panelIn(pageOf(none))).toEqual(["bank", "open"]);
     expect(panelIn(pageOf([total("owed", money(0), { partly: true })], mine!))).toEqual(["owed"]);
+    const charted = pageOf([total("open", 4), total("late", 0)], chart("m", months("won", 1, 2)));
+    expect(avalonPanelShown(charted)).toMatchObject({ look: charted, held: 1 });
+    expect(panelIn(avalonPanelShown(charted, { all: true }).look)).toEqual(["open", "late"]);
   });
 
   it("leads with a number and not with one that couldn't be read, which still says so", () => {
