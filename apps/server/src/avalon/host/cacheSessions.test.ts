@@ -60,92 +60,101 @@ it.effect.each([
       parent_tool_use_id: null,
     } as SDKMessage;
     const unused = Effect.die("not used by this test");
-    const query = yield* cache.observeQuery(
-      {
-        options: {
-          sessionId: "native",
-          ...(disposable ? { resume: "clean", forkSession: true as const } : {}),
-          model,
-          permissionMode: "default",
-          tools: [],
-          mcpServers: { "t3-code": { type: "http", url: "http://127.0.0.1/avalon/mcp", headers } },
-        },
-        threadId,
-        seat: "owner",
-        block: {
-          type: "text",
-          text: "Fixture instructions",
-          cache_control: { type: "ephemeral", ttl: "1h" },
-        },
-      },
-      DEFAULT_SERVER_SETTINGS,
-      {
-        offer: (_message, queued) => Effect.sync(() => queued?.()),
-        hasListeningServer: Effect.succeed(false),
-        messages: Stream.make(
-          { ...message, event: { type: "message_start" } } as SDKMessage,
-          message,
-        ),
-        setModel: () => Effect.void,
-        applyFlagSettings: () => unused,
-        setPermissionMode: () => unused,
-        renameSession: () => unused,
-        stopTask: () => unused,
-        backgroundTasks: () => unused,
-        mcpServerStatus: unused,
-        readMcpResource: () => unused,
-        mcpAuthenticate: () => unused,
-        mcpSubmitOAuthCallbackUrl: () => unused,
-        reconnectMcpServer: () => unused,
-        callMcpTool: () => unused,
-        listPermissionRules: unused,
-        interrupt: unused,
-        close: unused,
-      } satisfies ClaudeAgentSdkQuerySession,
-    );
-    yield* cache.observeList(
-      {
-        environmentId: EnvironmentId.make("tidewater"),
-        requestNamespace: "fixture",
-        issuedAt: 0,
-        client: undefined,
-        capabilities: new Set(),
-        thread: {
-          threadId,
-          providerSessionId: "provider-fixture",
-          providerInstanceId: ProviderInstanceId.make("claudeAgent"),
-        },
-      },
-      headers.Authorization,
-      "fixture-roster",
-    );
-    const request = Effect.fn("CacheSessionsTest.offer")(function* (wakeupId: AvalonWakeupId) {
-      const timestamp = yield* Clock.currentTimeMillis;
-      yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids, thread_id)
-        VALUES (${wakeupId}, ${orgId}, ${agentId}, ${model}, ${timestamp}, ${timestamp}, 'completed', '[]', ${threadId})`;
-      let queued = false;
-      yield* query.offer(
+    const open = Effect.fn("CacheSessionsTest.open")(function* (
+      threadId: ThreadId,
+      ttl: "5m" | "1h",
+    ) {
+      const query = yield* cache.observeQuery(
         {
-          type: "user",
-          message: { role: "user", content: "Ready?" },
-          session_id: "native",
-          parent_tool_use_id: null,
+          options: {
+            sessionId: "native",
+            ...(disposable ? { resume: "clean", forkSession: true as const } : {}),
+            model,
+            permissionMode: "default",
+            tools: [],
+            mcpServers: {
+              "t3-code": { type: "http", url: "http://127.0.0.1/avalon/mcp", headers },
+            },
+          },
+          threadId,
+          seat: "owner",
+          block: {
+            type: "text",
+            text: "Fixture instructions",
+            cache_control: { type: "ephemeral", ttl },
+          },
         },
-        () => {
-          queued = true;
-        },
+        DEFAULT_SERVER_SETTINGS,
+        {
+          offer: (_message, queued) => Effect.sync(() => queued?.()),
+          hasListeningServer: Effect.succeed(false),
+          messages: Stream.make(
+            { ...message, event: { type: "message_start" } } as SDKMessage,
+            message,
+          ),
+          setModel: () => Effect.void,
+          applyFlagSettings: () => unused,
+          setPermissionMode: () => unused,
+          renameSession: () => unused,
+          stopTask: () => unused,
+          backgroundTasks: () => unused,
+          mcpServerStatus: unused,
+          readMcpResource: () => unused,
+          mcpAuthenticate: () => unused,
+          mcpSubmitOAuthCallbackUrl: () => unused,
+          reconnectMcpServer: () => unused,
+          callMcpTool: () => unused,
+          listPermissionRules: unused,
+          interrupt: unused,
+          close: unused,
+        } satisfies ClaudeAgentSdkQuerySession,
       );
-      yield* Stream.runDrain(query.messages);
-      const firstRead = yield* cache.recordTurn({
-        orgId,
-        agentId,
-        wakeupId,
-        threadId,
-        lastRequestAt: timestamp,
+      yield* cache.observeList(
+        {
+          environmentId: EnvironmentId.make("tidewater"),
+          requestNamespace: "fixture",
+          issuedAt: 0,
+          client: undefined,
+          capabilities: new Set(),
+          thread: {
+            threadId,
+            providerSessionId: "provider-fixture",
+            providerInstanceId: ProviderInstanceId.make("claudeAgent"),
+          },
+        },
+        headers.Authorization,
+        "fixture-roster",
+      );
+      const request = Effect.fn("CacheSessionsTest.offer")(function* (wakeupId: AvalonWakeupId) {
+        const timestamp = yield* Clock.currentTimeMillis;
+        yield* sql`INSERT INTO avalon_wakeups (wakeup_id, org_id, agent_id, model, started_at, ended_at, status, event_ids, thread_id)
+        VALUES (${wakeupId}, ${orgId}, ${agentId}, ${model}, ${timestamp}, ${timestamp}, 'completed', '[]', ${threadId})`;
+        let queued = false;
+        yield* query.offer(
+          {
+            type: "user",
+            message: { role: "user", content: "Ready?" },
+            session_id: "native",
+            parent_tool_use_id: null,
+          },
+          () => {
+            queued = true;
+          },
+        );
+        yield* Stream.runDrain(query.messages);
+        const firstRead = yield* cache.recordTurn({
+          orgId,
+          agentId,
+          wakeupId,
+          threadId,
+          lastRequestAt: timestamp,
+        });
+        assert.strictEqual(firstRead, disposable ? 31_000 : undefined);
+        return queued;
       });
-      assert.strictEqual(firstRead, disposable ? 31_000 : undefined);
-      return queued;
+      return { query, request };
     });
+    const { query, request } = yield* open(threadId, "1h");
     assert.isTrue(yield* request(AvalonWakeupId.make("first")));
     if (disposable) {
       assert.deepStrictEqual(yield* sql`SELECT * FROM avalon_cache_parts`, []);
@@ -171,5 +180,18 @@ it.effect.each([
       rows.map((row) => row.model),
       ["another-claude-model", model],
     );
+
+    // One-off work on the short store, seen first, must not stand in for the chat's own session.
+    yield* TestClock.adjust("2 hours");
+    const oneOff = yield* open(ThreadId.make(`${STORED_ID.prefix}tidewater-mail`), "5m");
+    yield* oneOff.request(AvalonWakeupId.make("one-off"));
+    const chat = yield* open(threadId, "1h");
+    yield* chat.request(AvalonWakeupId.make("chat"));
+    const kept = cache.current(
+      { ...part!, fingerprint: "no-exact-match" },
+      "{}",
+      DEFAULT_SERVER_SETTINGS,
+    );
+    assert.equal(kept?.block.cache_control.ttl, "1h");
   }).pipe(Effect.provide(layer)),
 );
