@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { AVALON_HOME } from "@t3tools/client-runtime/avalon/avalonHome";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
@@ -27,12 +28,14 @@ import { RowPressable } from "../../../components/ui/RowPressable";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAvalonAgentModelOptions } from "../AvalonAgentModelRow";
 import { avalonHaptics } from "../avalonHaptics";
+import { AvalonConnectAiLine } from "./AvalonIntro";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./AvalonSkeletons";
 import { AvalonWorkAboveKeyboard, AvalonWorkTextField } from "./AvalonWorkPieces";
 import { retryAvalonAccess } from "../state/avalonClient";
 import { readAvalonHomeScope, readAvalonIsHome } from "../state/avalonHome";
 import { isAvalonHomeTarget, setAvalonHomeTab } from "../state/avalonHomeTab";
+import { useAvalonNeedsAi } from "../state/useAvalonFirstAgent";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -202,6 +205,7 @@ function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
   const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   const stuck =
     tellChief === null && !checking && modelOptions.length === 0 && (!canSignIn || !owner);
+  const waits = ask.waiting && !checking && modelOptions.length === 0;
   const block = useRef<ComponentRef<typeof View>>(null);
   const aboveKeyboard = use(AvalonWorkAboveKeyboard);
   // The button comes up with the field, not only the field.
@@ -221,7 +225,13 @@ function OwnSpace({ target }: { readonly target: AvalonWorkTarget }) {
   };
   return (
     <View ref={block} collapsable={false} className="gap-3">
-      <ListSection {...(stuck ? { footer: m(avalonLeadNoModel(false).detail) } : {})}>
+      <ListSection
+        {...(stuck
+          ? { footer: m(avalonLeadNoModel(false).detail) }
+          : waits
+            ? { footer: m(AVALON_CONNECT_AI.waits) }
+            : {})}
+      >
         <AvalonWorkAboveKeyboard value={lift}>
           <AvalonWorkTextField
             label={m(AVALON_ENGINE_PAGE_COPY.newSpaceAsk)}
@@ -257,9 +267,13 @@ export function useAvalonNeedsSpace(target: AvalonWorkTarget): boolean {
 /** Among an owner's chats until the company keeps something here: the ready-made Spaces. */
 export function AvalonStart({ target }: { readonly target: AvalonWorkTarget }) {
   const m = useMessages();
+  const needsAi = useAvalonNeedsAi(target);
+  const canSignIn = useEnvironmentScope(target.environmentId, AuthProvidersManageScope);
   if (!useAvalonNeedsSpace(target)) return null;
   return (
     <View className="gap-5 px-4 py-4">
+      {/* Anyone else reads who to ask under the box below. */}
+      {needsAi && canSignIn ? <AvalonConnectAiLine environmentId={target.environmentId} /> : null}
       <View className="gap-1 px-1">
         <Text textRole="title" accessibilityRole="header" className="font-t3-bold text-foreground">
           {m(AVALON_HOME.start)}

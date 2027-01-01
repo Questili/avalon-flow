@@ -32,6 +32,7 @@ import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
+import { AvalonNeedsAiRow } from "./AvalonNeedsAi";
 import { useAvalonProfiles } from "./avalonPictures";
 import { useAvalonAddTeammate } from "./useAvalonAddTeammate";
 import { useAvalonMe } from "./useAvalonMe";
@@ -186,7 +187,10 @@ function AvalonPeoplePicker(props: { readonly target: AvalonPeopleChatTarget }) 
               Loading…
             </p>
           ) : list.people.length === 0 && list.agents.length === 0 ? (
-            <NobodyYet environmentId={environmentId} onAdd={close} />
+            <div className="flex flex-col gap-3">
+              <NobodyYet environmentId={environmentId} onAdd={close} />
+              <AvalonNeedsAiRow target={props.target} onLeave={close} />
+            </div>
           ) : (
             <div className="flex flex-col gap-3">
               <ToggleGroup
@@ -254,9 +258,15 @@ function AvalonPeoplePicker(props: { readonly target: AvalonPeopleChatTarget }) 
                   </div>
                 )
               ) : list.agents.length === 0 ? (
-                <p className="py-2 text-sm text-muted-foreground">
-                  {m(AVALON_PEOPLE_CHAT.noAgents)}
-                </p>
+                <AvalonNeedsAiRow
+                  target={props.target}
+                  onLeave={close}
+                  otherwise={
+                    <p className="py-2 text-sm text-muted-foreground">
+                      {m(AVALON_PEOPLE_CHAT.noAgents)}
+                    </p>
+                  }
+                />
               ) : shownAgents.length === 0 ? (
                 <p className="py-2 text-sm text-muted-foreground">
                   {m(AVALON_PEOPLE_CHAT.noMatch)}

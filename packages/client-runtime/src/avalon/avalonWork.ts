@@ -9,7 +9,7 @@ import {
   AvalonPersonId,
   avalonOwnerLevel,
 } from "@t3tools/contracts/avalonChat";
-import { avalonWhenFormat, formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { avalonWhenFormat, avalonWhenParts, formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
 import type {
   AvalonRecord,
   AvalonRecordKey,
@@ -19,6 +19,7 @@ import type {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
+import type { M } from "gt-i18n";
 
 import { avalonRetiredAgentIds } from "./avalonAgentRetire.ts";
 import {
@@ -31,6 +32,7 @@ import {
   type AvalonClosedDays,
 } from "./avalonDays.ts";
 import type { AvalonLink } from "./avalonHost.ts";
+import { avalonLateness, type AvalonLateness } from "./engine/late.ts";
 import {
   formatAvalonTime,
   avalonAgentAvatar,
@@ -265,6 +267,29 @@ export const avalonWorkDueDays = (
   const zone = avalonWorkDueZone(record.dueAllDay, names);
   return avalonDaysBetween(now, due, zone);
 };
+
+/**
+ * How late a record is, in the words its own row has: counted on the company's calendar also for a
+ * time, which is late once it passed. Null while it isn't.
+ */
+export function avalonWorkLateness(
+  record: Pick<AvalonRecord, "dueAt" | "dueAllDay"> & { readonly late: boolean },
+  names: DueZones,
+  now: Date,
+  m?: M,
+): AvalonLateness | null {
+  const at = record.dueAt === null ? Number.NaN : Date.parse(record.dueAt);
+  if (Number.isNaN(at) || (!record.dueAllDay && !record.late && at > now.getTime())) return null;
+  const zone = names.zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const { isoDay, hour, minute } = avalonWhenParts(at, zone);
+  const time = `T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+  return avalonLateness(record.dueAllDay ? isoDay : `${isoDay}${time}`, {
+    now: now.getTime(),
+    zone,
+    ...(names.readerZone == null ? {} : { readerZone: names.readerZone }),
+    ...(m === undefined ? {} : { m }),
+  });
+}
 
 /** Where the task is read from, to say which threads this device can open. */
 export interface AvalonWorkPlace {

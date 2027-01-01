@@ -2,6 +2,7 @@ import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { buildTeamIndex } from "../../memory/buildIndex.ts";
+import { isCardDecision } from "../../memory/cardWords.ts";
 import { reaching, shareable } from "../../memory/sensitivity.ts";
 import { salesRulesFor } from "../../sales/seat.ts";
 import { groupRules } from "../instructions.ts";
@@ -80,15 +81,10 @@ export const memoryAndRulesProviders: ReadonlyArray<LeadContextProvider> = [
             const stamp = outside.get(item.head.id);
             const afterReading =
               stamp === undefined ? undefined : ctx.renderMemoryMark(stamp, false);
-            const cardDecision =
-              item.head.kind === "decision" &&
-              item.head.trust === "owner" &&
-              item.head.links.length === 1 &&
-              (item.head.links[0]?.startsWith("card:") ?? false);
             return {
               ...head,
               body,
-              ...(cardDecision ? { cardDecision: true as const } : {}),
+              ...(isCardDecision(item.head) ? { cardDecision: true as const } : {}),
               ...(afterReading === undefined ? {} : { afterReading }),
             };
           }),

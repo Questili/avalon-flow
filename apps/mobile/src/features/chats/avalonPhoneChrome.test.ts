@@ -66,6 +66,16 @@ describe("Avalon phone chrome", () => {
     expect(home + chats).not.toContain('navigate("AvalonBarPlaces"');
   });
 
+  it("draws every tab and every route inside the boundary that keeps the rest of the app", () => {
+    const home = sources.find(({ name }) => name === "AvalonHomeScreen.tsx")?.text ?? "";
+    expect(home).toMatch(/<AvalonScreenBoundary [^>]*place="tab">\s*\{renderTab\(id\)\}/);
+    const navigator = NodeFS.readFileSync(
+      NodePath.join(root, "../../lib/avalonOnlyStackNavigator.ts"),
+      "utf8",
+    );
+    expect(navigator).toContain("withAvalonScreenBoundary(withAvalonUpdateGate(AVALON_SCREENS))");
+  });
+
   it("uses the native header search on Chats without an always-present search row", () => {
     const chats = sources.find(({ name }) => name === "AvalonChatsScreen.tsx")?.text ?? "";
     expect(chats).toContain("Search by chat name");

@@ -25,6 +25,7 @@ import { titleFields } from "../service/titleFields.ts";
 import { isSyncBack, syncLabel } from "../sync/road.ts";
 import { kindWords, labelOf, partLabel, optionLabel, readable } from "../service/words.ts";
 import type { Change, Cmd, Raw, RawRow, Who } from "../types.ts";
+import { amountTold } from "./removed.ts";
 
 /** How long a person's own last act can be undone on the server. */
 export const UNDO_WINDOW_MS = 60_000;
@@ -282,10 +283,12 @@ export const buildHistoryEntry = (input: {
   readonly row: RawRow;
   /** The record whose page this is read on; none for a list of what happened anywhere. */
   readonly about?: string;
+  /** It was removed since, so its line must not offer to open it. */
+  readonly gone?: boolean;
   readonly change: Change;
   readonly lookup: HistoryLookup;
 }): AvalonEngineHistoryEntry | undefined => {
-  const { c, who, row, about, change, lookup } = input;
+  const { c, who, row, about, gone, change, lookup } = input;
   const own = row.id === about;
   const kind = c.kinds[row.kind];
   const words = kind
@@ -322,9 +325,25 @@ export const buildHistoryEntry = (input: {
   });
   const changes = told.length > 0 ? told : all;
 
+  // Two payments of one day have one name, and a removed one has no page left to tell them apart.
+  const amountField = about !== undefined && !own ? amountTold(kind) : undefined;
+  const amount =
+    amountField === undefined || !(amountField in row.cells)
+      ? null
+      : formatTypedValue(
+          kind,
+          amountField,
+          typeIn(kind!, amountField),
+          row.cells[amountField],
+          row.currencies?.[amountField] ?? row.currency,
+          lookup,
+        );
+
   /** Its page and the line itself already say what was added, and to what. */
   const isRepeated = ({ field, to }: AvalonEngineHistoryFieldChange) =>
-    about !== undefined && change.op === "add" && (to === title || change.became[field] === about);
+    about !== undefined &&
+    change.op === "add" &&
+    (to === title || change.became[field] === about || (amount !== null && field === amountField));
 
   // Hidden-field-only edits and moves leave no visible diff, so they must disappear completely.
   if ((change.op === "edit" || change.op === "move") && changes.length === 0 && !isPutBack(change))
@@ -383,7 +402,9 @@ export const buildHistoryEntry = (input: {
     via = { kind: "other", name };
   }
 
-  const targetRef = title && title !== words.one ? `${oneLower} “${title}”` : oneLower;
+  const targetRef =
+    (title && title !== words.one ? `${oneLower} “${title}”` : oneLower) +
+    (amount === null ? "" : `, ${amount}`);
   const stageChange = changes.find((one) => one.field === "stage");
 
   let summary: string;
@@ -423,7 +444,14 @@ export const buildHistoryEntry = (input: {
   return {
     seq: change.seq,
     at: change.at,
-    record: { id: row.id, kind: row.kind, title, one: words.one, own },
+    record: {
+      id: row.id,
+      kind: row.kind,
+      title,
+      one: words.one,
+      own,
+      ...(gone === true ? { gone } : {}),
+    },
     op: change.op,
     who: actor,
     ...(forWhom === undefined ? {} : { forWhom }),

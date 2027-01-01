@@ -49,7 +49,7 @@ import {
 } from "./components/AvalonReadyMadeSpaces";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
-import { AvalonConnectAi } from "./components/AvalonIntro";
+import { AvalonConnectAi, AvalonConnectAiLine } from "./components/AvalonIntro";
 import { AvalonPlaceEntries } from "./components/AvalonPlaceEntries";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import {
@@ -608,6 +608,11 @@ export function AvalonChatsView(props: {
           words ? null : (
             <>
               {agents}
+              {props.firstAgentAt === undefined ? null : (
+                <AvalonFirstAgentOr target={props.firstAgentAt} beside>
+                  {null}
+                </AvalonFirstAgentOr>
+              )}
               {props.start}
             </>
           )
@@ -640,16 +645,25 @@ export function AvalonChatsView(props: {
 /** A company with no agent yet: its Chief of staff is made and its chat opens. */
 function AvalonFirstAgentOr(props: {
   readonly target: AvalonScreenTarget;
-  readonly children: ReactElement;
+  /** Under chats with people, which it leaves the person in. */
+  readonly beside?: boolean;
+  readonly children: ReactElement | null;
 }) {
   const m = useMessages();
   // Someone choosing their first Space here never asked for the chat, so it is made beside them.
   const choosing = useAvalonNeedsSpace(props.target);
-  const first = useAvalonFirstAgent(props.target, choosing);
+  const beside = props.beside === true;
+  const first = useAvalonFirstAgent(props.target, choosing || beside);
   if (first === null) return choosing ? null : props.children;
-  if (first._tag === "making") return <AvalonChatRowSkeletons />;
+  if (first._tag === "making") return beside ? null : <AvalonChatRowSkeletons />;
+  // Over the Spaces to choose from, the line says it already.
+  if (first._tag === "account" && choosing) return null;
   if (first._tag === "account")
-    return (
+    return beside ? (
+      <View className="px-4 py-2">
+        <AvalonConnectAiLine environmentId={props.target.environmentId} />
+      </View>
+    ) : (
       <AvalonConnectAi
         environmentId={props.target.environmentId}
         agentName={AVALON_CHIEF_OF_STAFF.name}

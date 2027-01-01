@@ -11,6 +11,7 @@ import {
   useRouter,
   useSearch,
 } from "@tanstack/react-router";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { useMessages } from "gt-react";
 
 import { Button } from "../components/ui/button";
@@ -19,12 +20,14 @@ import { toastManager } from "../components/ui/toast";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "../components/WorkspaceBreadcrumb";
 import { WorkspacePageHeader } from "../components/WorkspacePageHeader";
 import { appAtomRegistry } from "../rpc/atomRegistry";
+import { useEnvironmentScope } from "../state/session";
 import { AvalonChatList } from "./AvalonChatList";
 import { avalonClient } from "./avalonClient";
 import { AvalonDesktopAlerts } from "./AvalonDesktopAlerts";
 import { hasDesktopWindowChrome } from "./avalonDesktopWindow";
 import { AvalonFilePreviewHost } from "./AvalonFilePreview";
 import { AvalonFirstAgentLine, AvalonFirstAgentRow, useAvalonFirstAgent } from "./AvalonFirstAgent";
+import { AVALON_MAIN_ID } from "./avalonFocus";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { AvalonLazy, avalonLazy } from "./AvalonLazy";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
@@ -43,10 +46,10 @@ import { AvalonLoadingLine } from "./AvalonPageLine";
 import { avalonPeoplePickAtom } from "./avalonPeoplePickerState";
 import { AvalonPicturesHost } from "./avalonPictures";
 import { AvalonProfileSheetGate } from "./AvalonProfileSheetGate";
+import { AvalonScreenBoundary } from "./AvalonScreenBoundary";
 import { openAvalonSettings } from "./avalonSettingsAddress";
 import { AvalonComputerAttention, AvalonSettingsIcon } from "./AvalonSettingsIcon";
 import { AvalonShellPhoneBar } from "./AvalonShellPhoneBar";
-import { AVALON_MAIN_ID } from "./AvalonSidebar";
 import { AvalonUndoCompany } from "./AvalonUndoCompany";
 import { AvalonUpdatedLine } from "./AvalonUpdatedLine";
 import { AvalonHomePage } from "./AvalonWaitingPage";
@@ -201,7 +204,9 @@ export function AvalonPage() {
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <span id={AVALON_MAIN_ID} tabIndex={-1} className="outline-none" />
       <AvalonUpdatedLine otherwise={<AvalonAlertNotice />} />
-      <Outlet />
+      <AvalonScreenBoundary page>
+        <Outlet />
+      </AvalonScreenBoundary>
       <AvalonShellPhoneBar />
       <AvalonDialogsWhenOpen />
       <AvalonUndoCompany />
@@ -240,16 +245,11 @@ export function AvalonHome() {
   );
 }
 
-/** Until a company keeps something here, its Home is where a Space starts. After that it is Home. */
-function AvalonCompanyLanding(props: AvalonWorkTarget) {
-  const m = useMessages();
-  const read = avalonEngineHooks.useAvalonEngineSpaces(props);
-  const owner = useAvalonOwnerLevel(props.environmentId);
-  const none = read._tag === "ready" && read.value.spaces.length === 0;
-  const starts = none && owner;
-  const tellChief = useAvalonTellChief(props);
-  const waiting = useAvalonSpaceAskSends(
-    props,
+/** Sends what waited for the first agent once it is there, and says whether anything waits. */
+function useSendsWaitingAsk(target: AvalonWorkTarget, onFailed?: (problem: string) => void) {
+  const tellChief = useAvalonTellChief(target);
+  return useAvalonSpaceAskSends(
+    target,
     tellChief === null
       ? null
       : (words) => {
@@ -257,10 +257,23 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
           appAtomRegistry.set(avalonAiAccountsAtom, null);
           return tellChief(words);
         },
-    m,
-    // Until there is a Space, the box they came from is on this page and says it.
-    starts ? undefined : (problem) => toastManager.add({ type: "error", title: problem }),
+    useMessages(),
+    onFailed,
   );
+}
+
+const sayNotSent = (problem: string) => void toastManager.add({ type: "error", title: problem });
+
+/** Until a company keeps something here, its Home is where a Space starts. After that it is Home. */
+function AvalonCompanyLanding(props: AvalonWorkTarget) {
+  const m = useMessages();
+  const read = avalonEngineHooks.useAvalonEngineSpaces(props);
+  const owner = useAvalonOwnerLevel(props.environmentId);
+  const none = read._tag === "ready" && read.value.spaces.length === 0;
+  const starts = none && owner;
+  // Until there is a Space, the box they came from is on this page and says it.
+  const waiting = useSendsWaitingAsk(props, starts ? undefined : sayNotSent);
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
   const first = useAvalonFirstAgent(props, starts || waiting || read._tag === "loading");
   const uses = read._tag === "ready" && !none;
   if (
@@ -288,7 +301,10 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
           above={
             <>
               <div className="empty:hidden">
-                {first === null ? null : <AvalonFirstAgentRow target={props} first={first} />}
+                {/* Anyone else can use the Spaces here, and has nothing to press. */}
+                {first === null || (first._tag === "account" && !canSignIn) ? null : (
+                  <AvalonFirstAgentRow target={props} first={first} />
+                )}
                 <AvalonTeammateFirstStep {...props} />
               </div>
               {first !== null && first._tag !== "making" && owner ? (
@@ -316,6 +332,10 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
         above={
           starts ? (
             <div className="flex flex-col gap-4">
+              {/* Anyone else reads who to ask under the box below. */}
+              {first?._tag === "account" && canSignIn ? (
+                <AvalonFirstAgentRow target={props} first={first} />
+              ) : null}
               <p className="px-1 text-pretty text-sm text-muted-foreground">
                 {m(AVALON_HOME.startSays)}
               </p>
@@ -335,9 +355,21 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
   );
 }
 
+/** Over the chats until the first agent is there, which is made here as on Home. */
+function AvalonChatsFirstAgent(props: AvalonWorkTarget) {
+  useSendsWaitingAsk(props, sayNotSent);
+  const first = useAvalonFirstAgent(props, true);
+  return first === null ? null : (
+    <div className="px-1 py-2">
+      <AvalonFirstAgentRow target={props} first={first} />
+    </div>
+  );
+}
+
 /** The chat list as a page, for a narrow window. A wide one has it in the sidebar. */
 export function AvalonChatsPage() {
   const { isMobile } = useSidebar();
+  const target = avalonNewLeadTarget(useAvalonHost());
   if (!isMobile) return <Navigate to="/avalon" replace />;
   return (
     <>
@@ -354,6 +386,9 @@ export function AvalonChatsPage() {
         </div>
       </WorkspacePageHeader>
       <nav aria-label="Avalon Flow chats" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {target === null ? null : (
+          <AvalonChatsFirstAgent environmentId={target.environmentId} orgId={target.orgId} />
+        )}
         <AvalonChatList />
       </nav>
     </>
