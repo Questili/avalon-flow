@@ -145,6 +145,14 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
         }),
       },
       connectionCalls: () => quiet,
+      connectionSetKey: {
+        ...real.avalonClient.connectionSetKey,
+        permissionStateAtom: () => ownerOnly,
+      },
+      connectionSetSignInClient: {
+        ...real.avalonClient.connectionSetSignInClient,
+        permissionStateAtom: () => ownerOnly,
+      },
       connectionAdd: {
         label: "test:connectionAdd",
         permissionAtom: () => manages,
@@ -309,6 +317,59 @@ describe("adding a connection with a key", () => {
     await expect.element(dialog.getByText("Before you sign in to Stripe.")).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: "Sign in" })).toBeEnabled();
     await expect.element(dialog.getByLabelText("Key")).not.toBeInTheDocument();
+    host.services = null;
+  });
+
+  it("offers someone who isn't an owner only what the host takes from them", async () => {
+    setup(null, { ownerLevel: false });
+    const service = (
+      id: string,
+      label: string,
+      connect: "key" | "sign_in",
+      needsSetup = false,
+    ) => ({
+      service: id,
+      label,
+      available: true,
+      setup: null,
+      connect,
+      fields: [],
+      needsSetup,
+    });
+    host.services = [
+      service("sentry", "Sentry", "key"),
+      service("custom", "Another service", "key"),
+      service("google", "Google", "sign_in", true),
+    ];
+    await using _screen = await render(screen());
+    await userEvent.click(page.getByRole("button", { name: "Add company mail" }));
+    await expect
+      .element(page.getByRole("menuitem", { name: "Google · An owner sets this up first" }))
+      .toHaveAttribute("aria-disabled", "true");
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(page.getByRole("button", { name: "Add service" }));
+    await userEvent.click(page.getByRole("combobox", { name: "Service" }));
+    const sentry = page.getByRole("option", { name: "Sentry" });
+    await expect.element(sentry).toHaveAttribute("aria-disabled", "true");
+    await expect.element(sentry.getByText("Needs a key, so an owner adds it")).toBeVisible();
+    await userEvent.click(page.getByRole("option", { name: "Another service" }));
+    const dialog = page.getByRole("dialog");
+    await expect
+      .element(dialog.getByText("If the server needs a key, an owner adds it."))
+      .toBeVisible();
+    await expect.element(dialog.getByLabelText("Key")).not.toBeInTheDocument();
+    await userEvent.fill(dialog.getByLabelText("Server address"), "https://tools.invented/mcp");
+    await userEvent.click(dialog.getByRole("button", { name: "Connect" }));
+    await expect.poll(() => host.adds).toHaveLength(1);
+    expect(host.adds[0]).toMatchObject({ service: "custom", auth: "none" });
+    expect(host.adds[0]).not.toHaveProperty("key");
+
+    // The page it opens has a key only an owner replaces.
+    await expect.element(page.getByText("Only an owner can replace it.")).toBeVisible();
+    await expect
+      .element(page.getByRole("button", { name: "Replace the key" }))
+      .not.toBeInTheDocument();
     host.services = null;
   });
 

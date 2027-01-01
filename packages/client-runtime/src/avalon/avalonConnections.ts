@@ -207,6 +207,11 @@ export const AVALON_CONNECTIONS_COPY = {
   replaceKey: msg("Replace key"),
   replaceKeyTitle: msg("Replace the key"),
   replaceKeyDetail: msg("Avalon Flow checks the new key right away. The old one is forgotten."),
+  ownerReplacesKey: msg("Only an owner can replace it."),
+  ownerAdds: msg("Needs a key, so an owner adds it"),
+  ownerAddsServerKey: msg("If the server needs a key, an owner adds it."),
+  serverNeedsKey: msg("This server needs a key. Ask an owner to add it."),
+  ownerSetsUp: msg("An owner sets this up first"),
   save: msg("Save"),
   remove: msg("Remove connection"),
   removeTitle: (label: string, resolve: M = mSource) => resolve(msg`Remove ${{ label }}?`),
@@ -215,15 +220,29 @@ export const AVALON_CONNECTIONS_COPY = {
 } as const;
 
 const isChatError = Schema.is(AvalonChatError);
+const KEY_REFUSED = /refused the key/i;
 
-/** A failure the host sent back, in the owner's words, with what to do about it. */
-function avalonConnectionErrorText(message: string, resolve: M = mSource): string {
-  if (/refused the key/i.test(message))
+/**
+ * A failure the host sent back, in the owner's words, with what to do about it. Only owners replace
+ * a key, so anyone else (`replacesKey` false) is told who can.
+ */
+function avalonConnectionErrorText(
+  message: string,
+  resolve: M = mSource,
+  replacesKey = true,
+): string {
+  if (KEY_REFUSED.test(message))
     return resolve(
-      msg("The service didn't accept the key. Make a new key there and use Replace key."),
+      replacesKey
+        ? msg("The service didn't accept the key. Make a new key there and use Replace key.")
+        : msg("The service didn't accept the key. Ask an owner to replace it."),
     );
   if (/key is missing/i.test(message))
-    return resolve(msg("The key is missing. Use Replace key to add it."));
+    return resolve(
+      replacesKey
+        ? msg("The key is missing. Use Replace key to add it.")
+        : msg("The key is missing. Ask an owner to add it."),
+    );
   if (/couldn't reach/i.test(message)) return `${message} ${resolve(AVALON_SERVICE_UNREACHED)}`;
   if (/didn't answer in time/i.test(message)) return `${message} ${resolve(AVALON_SERVICE_SLOW)}`;
   if (/public internet addresses|only over https|name or password/i.test(message))
@@ -303,6 +322,7 @@ export const AVALON_VISUAL_SEAL = {
   ),
   sealed: msg("On. Charts load only from the websites you allow below."),
   failed: msg("Couldn't change that."),
+  ownerOnly: msg("Only an owner can choose where charts load from."),
 };
 
 const PROVIDER_NAMES: Record<NonNullable<AvalonConnection["preset"]>, string> = {
@@ -323,6 +343,8 @@ export const avalonConnectionProvider = (
 export function avalonConnectionStatus(
   connection: AvalonConnection,
   resolve: M = mSource,
+  /** False for someone who manages connections but isn't an owner. */
+  replacesKey = true,
 ): AvalonConnectionStatus {
   if (connection.paused)
     return {
@@ -344,6 +366,7 @@ export function avalonConnectionStatus(
       detail: avalonConnectionErrorText(
         connection.lastError ?? resolve(msg("Avalon Flow couldn't reach it.")),
         resolve,
+        replacesKey,
       ),
     };
   const changed = connection.changedTools;
@@ -652,11 +675,18 @@ export function avalonConnectionDraftLeft(draft: AvalonConnectionDraft): AvalonC
   return keyAt === draft.keyAt ? draft : { ...draft, keyAt, key: keyAt.cleared ? "" : draft.key };
 }
 
-/** The form as Connect takes it, or `stopped` once when its key was cleared: say so instead. */
-export function avalonConnectionDraftReady(draft: AvalonConnectionDraft): {
+/**
+ * The form as Connect takes it, or `stopped` once when its key was cleared: say so instead. Whoever
+ * may not give a key adds without one.
+ */
+export function avalonConnectionDraftReady(
+  draft: AvalonConnectionDraft,
+  may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
+): {
   readonly draft: AvalonConnectionDraft;
   readonly stopped: boolean;
 } {
+  if (!may.key) return { stopped: false, draft: { ...draft, key: "", header: "" } };
   const left = avalonConnectionDraftLeft(draft);
   return left.keyAt.cleared
     ? { stopped: true, draft: { ...left, keyAt: { ...left.keyAt, cleared: false } } }
@@ -664,8 +694,10 @@ export function avalonConnectionDraftReady(draft: AvalonConnectionDraft): {
 }
 
 /** What to say while the key is gone and no other was typed. */
-export const avalonConnectionKeyCleared = (draft: AvalonConnectionDraft) =>
-  draft.keyAt.cleared && draft.key === "" ? AVALON_KEY_CLEARED : null;
+export const avalonConnectionKeyCleared = (
+  draft: AvalonConnectionDraft,
+  may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
+) => (may.key && draft.keyAt.cleared && draft.key === "" ? AVALON_KEY_CLEARED : null);
 
 /** Something was typed into the Add sheet, so closing it asks first. */
 export const avalonConnectionDraftTyped = (draft: AvalonConnectionDraft): boolean =>
@@ -690,11 +722,35 @@ const avalonServiceNote = (service: AvalonConnectionService) =>
         ? AVALON_CONNECTIONS_COPY.signIn
         : undefined;
 
+/** The secrets the host takes only from an owner: a service's key, and the company's sign-in app. */
+export interface AvalonConnectionSecrets {
+  readonly key: boolean;
+  readonly signInApp: boolean;
+}
+export const AVALON_ALL_SECRETS: AvalonConnectionSecrets = { key: true, signInApp: true };
+
+/** Who adds a service instead, when this person can't; null when they can. A custom server needs no key. */
+export const avalonServiceOwnerLine = (
+  service: AvalonConnectionService,
+  may: AvalonConnectionSecrets,
+) =>
+  !service.available
+    ? null
+    : service.connect === "key" && service.service !== "custom" && !may.key
+      ? AVALON_CONNECTIONS_COPY.ownerAdds
+      : service.connect === "sign_in" && service.needsSetup && !may.signInApp
+        ? AVALON_CONNECTIONS_COPY.ownerSetsUp
+        : null;
+
 /** The quiet line under a service in the Add list: what it is for, unless something comes first. */
-export const avalonServiceLine = (service: AvalonConnectionService) =>
-  service.available && !service.needsSetup && service.purpose !== undefined
+export const avalonServiceLine = (
+  service: AvalonConnectionService,
+  may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
+) =>
+  avalonServiceOwnerLine(service, may) ??
+  (service.available && !service.needsSetup && service.purpose !== undefined
     ? service.purpose
-    : avalonServiceNote(service);
+    : avalonServiceNote(service));
 
 /** Every service one can add, by name, with the server you name yourself last. */
 export const avalonServiceChoices = (
@@ -1137,12 +1193,14 @@ export function createAvalonConnectionActions(options: {
     /**
      * Checks the draft, then connects: nothing is saved unless the service answered. An address
      * inside the owner's own network answers with `insideHost` to ask about; `allowInside` is the
-     * owner's Allow for that host.
+     * owner's Allow for that host. Whoever may not give a key sent none, so a server that refuses
+     * it wants one from an owner.
      */
     add: async (
       draft: AvalonConnectionDraft,
       services: ReadonlyArray<AvalonConnectionService>,
       allowInside?: string,
+      may: AvalonConnectionSecrets = AVALON_ALL_SECRETS,
     ): Promise<
       Outcome<AvalonConnectionId> | { readonly ok: false; readonly insideHost: string }
     > => {
@@ -1157,6 +1215,8 @@ export function createAvalonConnectionActions(options: {
         return { ok: false, insideHost: failure.insideHost };
       const outcome = await settle(Promise.resolve(sent), "connect it", resolve);
       options.refresh();
+      if (!may.key && isChatError(failure) && KEY_REFUSED.test(failure.message))
+        return { ok: false, problem: resolve(AVALON_CONNECTIONS_COPY.serverNeedsKey) };
       return outcome.ok ? { ok: true, value: outcome.value.connection.connectionId } : outcome;
     },
     remove: async (connectionId: AvalonConnectionId): Promise<Outcome<null>> => {

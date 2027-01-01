@@ -41,6 +41,7 @@ import { AvalonWorkStaleNotice } from "../components/AvalonWorkPieces";
 import { avalonClient } from "../state/avalonClient";
 import { avalonOwnerLevelAtom } from "../state/avalonChatOnly";
 import { avalonReadDisplay } from "../state/avalonFormLatch";
+import { useAvalonConnectionSecrets } from "../state/useAvalonConnectionSecrets";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   decodeConnectionsTarget,
@@ -85,11 +86,12 @@ function Connections(props: {
 
 function ConnectionRow(props: {
   readonly connection: AvalonConnection;
+  readonly replacesKey: boolean;
   readonly onPress: () => void;
 }) {
   const m = useMessages();
   const { connection } = props;
-  const status = avalonConnectionStatus(connection, m);
+  const status = avalonConnectionStatus(connection, m, props.replacesKey);
   return (
     <ListRow
       leading={
@@ -126,6 +128,7 @@ function ConnectionsList(props: {
   const result = useAtomValue(listAtom);
   const reload = useAtomRefresh(listAtom);
   const view = Option.getOrNull(AsyncResult.value(result));
+  const may = useAvalonConnectionSecrets(target.environmentId);
   const host = useAvalonHostAt(target.environmentId);
   const link = avalonHostLink(host);
   const display = avalonReadDisplay({
@@ -258,6 +261,7 @@ function ConnectionsList(props: {
                       >
                         <ConnectionRow
                           connection={connection}
+                          replacesKey={may.key}
                           onPress={() => openConnection(connection)}
                         />
                       </View>

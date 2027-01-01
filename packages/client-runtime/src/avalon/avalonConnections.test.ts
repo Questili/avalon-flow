@@ -32,6 +32,7 @@ import {
   avalonConnectionStatus,
   avalonMailNeedingSignIn,
   avalonServiceLine,
+  avalonServiceOwnerLine,
   avalonServicesFound,
   avalonServicesToAdd,
   avalonWaitingCount,
@@ -326,6 +327,13 @@ describe("avalonToolRows", () => {
     ).toBe("The service didn't accept the key. Make a new key there and use Replace key.");
     expect(
       avalonConnectionStatus(
+        connection({ state: "error", lastError: "mcp.posthog.com refused the key (401)." }),
+        undefined,
+        false,
+      ).detail,
+    ).toBe("The service didn't accept the key. Ask an owner to replace it.");
+    expect(
+      avalonConnectionStatus(
         connection({ state: "needs_sign_in", lastError: "Sentry's sign-in expired." }),
       ).label,
     ).toBe("Needs sign-in");
@@ -400,6 +408,14 @@ describe("the Add form's address", () => {
     expect(avalonConnectionDraftReady({ ...moved, key: "other" })).toMatchObject({
       stopped: false,
       draft: { key: "other" },
+    });
+  });
+
+  it("adds without a key for someone who may not give one", () => {
+    const moved = { ...at(keyed, "https://one.example/mcp"), url: "https://two.example" };
+    expect(avalonConnectionDraftReady(moved, { key: false, signInApp: false })).toMatchObject({
+      stopped: false,
+      draft: { key: "", header: "", url: "https://two.example" },
     });
   });
 
@@ -572,20 +588,15 @@ describe("createAvalonConnectionActions", () => {
   it("adds and removes, answering a refusal in plain words", async () => {
     const sent: Array<AvalonConnectionAddInput> = [];
     const refreshes: Array<null> = [];
-    let refuse = true;
+    let refuse: string | null = "Avalon Flow couldn't reach mcp.example.com.";
     const actions = createAvalonConnectionActions({
       orgId,
       add: (input) => {
         sent.push(input);
         return Promise.resolve(
-          refuse
+          refuse !== null
             ? AsyncResult.failure(
-                Cause.fail(
-                  new AvalonChatError({
-                    reason: "unavailable",
-                    message: "Avalon Flow couldn't reach mcp.example.com.",
-                  }),
-                ),
+                Cause.fail(new AvalonChatError({ reason: "unavailable", message: refuse })),
               )
             : AsyncResult.success({
                 connection: connection(),
@@ -618,11 +629,21 @@ describe("createAvalonConnectionActions", () => {
       problem:
         "Avalon Flow couldn't reach mcp.example.com. Check the address, or try again in a minute.",
     });
-    refuse = false;
+    refuse = "mcp.example.com refused the key (401).";
+    const cannotGiveKeys = { key: false, signInApp: false };
+    expect(await actions.add(draft, services, undefined, cannotGiveKeys)).toEqual({
+      ok: false,
+      problem: "This server needs a key. Ask an owner to add it.",
+    });
+    expect(await actions.add(draft, services)).toEqual({
+      ok: false,
+      problem: "The service didn't accept the key. Make a new key there and use Replace key.",
+    });
+    refuse = null;
     expect(await actions.add(draft, services)).toEqual({ ok: true, value: connectionId });
     expect(await actions.remove(connectionId)).toEqual({ ok: true, value: null });
-    expect(sent).toHaveLength(2);
-    expect(refreshes).toHaveLength(3);
+    expect(sent).toHaveLength(4);
+    expect(refreshes).toHaveLength(5);
   });
 });
 
@@ -811,6 +832,19 @@ describe("Connections, grouped", () => {
     expect(
       avalonServicesToAdd(services, [posthog, { preset: null }, { preset: null }]).at(-1)?.service,
     ).toBe("custom");
+  });
+
+  it("says an owner adds what needs a key or the company's sign-in app, to anyone else", () => {
+    const lines = (may: { readonly key: boolean; readonly signInApp: boolean }) =>
+      services.flatMap((one) => {
+        const line = avalonServiceOwnerLine(one, may);
+        return line === null ? [] : [`${one.service}: ${line}`];
+      });
+    expect(lines({ key: true, signInApp: true })).toEqual([]);
+    expect(lines({ key: false, signInApp: false })).toEqual([
+      "posthog: Needs a key, so an owner adds it",
+      "google: An owner sets this up first",
+    ]);
   });
 
   it("adds the ready services by name and finds one by name or by what it is for", () => {

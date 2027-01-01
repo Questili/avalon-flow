@@ -3,6 +3,7 @@ import { useMessages } from "gt-react";
 import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_BILL_SENDERS as BILLS } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import {
+  AVALON_ALL_SECRETS,
   AVALON_CONNECTIONS_COPY as COPY,
   AVALON_CONNECTIONS_LIST as LIST,
   AVALON_MAIL_COPY as MAIL,
@@ -23,9 +24,11 @@ import {
   avalonIsMailConnection,
   avalonIsOwnerClientService,
   avalonMailNeedingSignIn,
+  avalonServiceOwnerLine,
   avalonServicesToAdd,
   avalonWaitingCount,
   type AvalonConnectionDraft,
+  type AvalonConnectionSecrets,
   type AvalonConnectionStatus,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
 import { AVALON_KEY_CLEARED } from "@t3tools/client-runtime/avalon/avalonKeyAddress";
@@ -116,6 +119,7 @@ import { AvalonSettingsSubpage } from "./settings/AvalonSettingsSubpage";
 import { avalonHostKeptTarget, useAvalonHost, useAvalonHostAt } from "./useAvalonHost";
 import { useAvalonBillSenders } from "./useAvalonCompany";
 import { useAvalonMe } from "./useAvalonMe";
+import { useAvalonConnectionSecrets } from "./useAvalonConnectionSecrets";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 
 type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
@@ -332,6 +336,7 @@ function ConnectionsBody(
     refresh: reload,
     resolve: m,
   });
+  const may = useAvalonConnectionSecrets(environmentId);
   const connections = view?.connections ?? [];
   const accounts = avalonCompanyMail(connections);
   // Accounts needing a sign-in sort first, so a fold never hides one.
@@ -548,10 +553,12 @@ function ConnectionsBody(
               <MenuPopup align="end">
                 {mailServices.map((service) => {
                   const brand = avalonConnectionBrandKind(service.service);
+                  const ownerLine = avalonServiceOwnerLine(service, may);
+                  const note = service.available ? ownerLine : COPY.soon;
                   return (
                     <MenuItem
                       key={service.service}
-                      disabled={!service.available}
+                      disabled={note !== null}
                       onClick={() =>
                         setAdding({
                           title: MAIL.addTitle(service.label, m),
@@ -560,9 +567,7 @@ function ConnectionsBody(
                       }
                     >
                       {brand === null ? null : <AvalonConnectionIcon service={brand} />}
-                      <span>
-                        {service.available ? service.label : `${service.label} · ${m(COPY.soon)}`}
-                      </span>
+                      <span>{note === null ? service.label : `${service.label} · ${m(note)}`}</span>
                     </MenuItem>
                   );
                 })}
@@ -712,6 +717,7 @@ function ConnectionsBody(
           services={services}
           signInAddress={view.signInAddress}
           actions={actions}
+          may={may}
           onClose={() => setAdding(null)}
           onAdded={(id) => {
             setAdding(null);
@@ -824,6 +830,8 @@ export function AddDialog(props: {
   readonly services: ReadonlyArray<AvalonConnectionService>;
   readonly signInAddress: string;
   readonly actions: ReturnType<typeof createAvalonConnectionActions> | null;
+  /** What the viewer may give a company connection. Everyone gives their own its key. */
+  readonly may?: AvalonConnectionSecrets;
   /** One's own connection: `add` answers with the problem, if any. */
   readonly own?: {
     readonly add: (draft: AvalonConnectionDraft) => Promise<string | null>;
@@ -832,6 +840,7 @@ export function AddDialog(props: {
   readonly onAdded: (id: AvalonConnectionId) => void;
 }) {
   const m = useMessages();
+  const may = props.may ?? AVALON_ALL_SECRETS;
   const services = avalonAddableServices(props.offered);
   const first = services.find((entry) => entry.available)?.service ?? "custom";
   const [draft, setDraft] = useState<AvalonConnectionDraft>(() => avalonConnectionDraft(first));
@@ -865,13 +874,13 @@ export function AddDialog(props: {
   const accountClient =
     signIn && ownerClient !== null ? AVALON_OWNER_CLIENT_SETUP[ownerClient].accountClient : null;
 
-  const gone = avalonConnectionKeyCleared(draft);
+  const gone = avalonConnectionKeyCleared(draft, may);
   const said = problem ?? (gone === null ? null : m(gone));
 
   const submit = async (allowInside?: string) => {
     if (busy || setup) return;
     setInside(null);
-    const ready = avalonConnectionDraftReady(draft);
+    const ready = avalonConnectionDraftReady(draft, may);
     setDraft(ready.draft);
     if (ready.stopped) return setProblem(m(AVALON_KEY_CLEARED));
     if (props.own !== undefined) {
@@ -904,7 +913,7 @@ export function AddDialog(props: {
       });
       return;
     }
-    const outcome = await actions.add(ready.draft, props.services, allowInside);
+    const outcome = await actions.add(ready.draft, props.services, allowInside, may);
     setBusy(false);
     if (outcome.ok) props.onAdded(outcome.value);
     else if ("insideHost" in outcome) setInside(outcome.insideHost);
@@ -940,6 +949,7 @@ export function AddDialog(props: {
                       services={services}
                       value={service ?? null}
                       disabled={busy}
+                      may={may}
                       onPick={(picked) => {
                         setWaiting(null);
                         if (picked.service === service?.service) return;
@@ -1002,7 +1012,11 @@ export function AddDialog(props: {
                   />
                 </div>
               ) : null}
-              {!chosen || signIn ? null : (
+              {!chosen || signIn ? null : !may.key ? (
+                <p className="text-xs text-muted-foreground">
+                  {m(custom ? COPY.ownerAddsServerKey : COPY.ownerAdds)}
+                </p>
+              ) : (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={ids.key}>{m(COPY.keyLabel)}</Label>
                   <Input
@@ -1019,7 +1033,7 @@ export function AddDialog(props: {
                   </p>
                 </div>
               )}
-              {chosen && custom ? (
+              {chosen && custom && may.key ? (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={ids.header}>{m(COPY.headerLabel)}</Label>
                   <Input
@@ -1083,14 +1097,16 @@ export function AddDialog(props: {
                 />
               ) : signIn && ownerClient !== null && !ownClient ? (
                 <div className="flex flex-wrap gap-1">
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant="ghost"
-                    onClick={() => setChangingClient(true)}
-                  >
-                    {m(AVALON_OWNER_CLIENT_SETUP[ownerClient].changeClient)}
-                  </Button>
+                  {may.signInApp ? (
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      onClick={() => setChangingClient(true)}
+                    >
+                      {m(AVALON_OWNER_CLIENT_SETUP[ownerClient].changeClient)}
+                    </Button>
+                  ) : null}
                   {accountClient === null ? null : (
                     <Button
                       type="button"

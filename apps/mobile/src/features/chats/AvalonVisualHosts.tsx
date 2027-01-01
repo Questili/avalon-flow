@@ -17,6 +17,7 @@ import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListRow } from "../../components/ui/ListRow";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { ListSection } from "../../components/ui/ListSection";
 import { ListToggleRow } from "../../components/ui/ListToggleRow";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -26,14 +27,28 @@ import { avalonClient } from "./state/avalonClient";
 import { cn } from "../../lib/cn";
 import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./components/avalonTextGrows";
 
+type Target = { readonly environmentId: EnvironmentId; readonly orgId: AvalonOrgId };
+
 /**
  * The owner's switch that seals visuals, and once sealed, the outside hosts they may still load
  * from: see it, add to it, take from it. The list opens under the switch, which stays in reach.
  */
-export function AvalonVisualHosts(props: {
-  readonly environmentId: EnvironmentId;
-  readonly orgId: AvalonOrgId;
-}) {
+export function AvalonVisualHosts(props: Target) {
+  const m = useMessages();
+  const may = useAtomValue(avalonClient.visualSeal.permissionStateAtom(props.environmentId));
+  // The host tells only owners how it is set, so anyone else reads who can change it.
+  return may === "refused" ? (
+    <ListSection>
+      <View accessible>
+        <ListRowLayout label={m(SEAL.title)} description={m(SEAL.ownerOnly)} />
+      </View>
+    </ListSection>
+  ) : (
+    <VisualHosts {...props} />
+  );
+}
+
+function VisualHosts(props: Target) {
   const { environmentId, orgId } = props;
   const grows = useAvalonTextGrows();
   const stacks = useAvalonTextStacks();

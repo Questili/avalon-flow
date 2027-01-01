@@ -22,9 +22,11 @@ const list = vi.hoisted(() => ({
   result: null as unknown,
   reads: 0,
   sealed: [] as boolean[],
+  maySeal: "granted",
 }));
 const SEAL = vi.hoisted(() => ({ seal: true }));
 const RULE = vi.hoisted(() => ({ rule: true }));
+const MAY_SEAL = vi.hoisted(() => ({ maySeal: true }));
 vi.hoisted(() => {
   (globalThis as { __DEV__?: boolean }).__DEV__ = false;
 });
@@ -170,6 +172,7 @@ vi.mock("../components/AvalonWorkPieces", () => ({
 vi.mock("../state/avalonClient", () => ({
   avalonClient: {
     visualHostAllow: { permissionAtom: () => null },
+    visualSeal: { permissionStateAtom: () => MAY_SEAL },
     visualHosts: () => SEAL,
     visualRuleMoves: () => RULE,
   },
@@ -181,10 +184,12 @@ vi.mock("@effect/atom-react", async (importOriginal) => {
     useAtomValue: (atom: unknown) =>
       atom === RULE
         ? place.rule
-        : atom === SEAL
-          ? (list.result ??
-            AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed }))
-          : true,
+        : atom === MAY_SEAL
+          ? list.maySeal
+          : atom === SEAL
+            ? (list.result ??
+              AsyncResult.success({ orgId: "org-1", hosts: [], sealed: place.sealed }))
+            : true,
     useAtomRefresh: () => () => {
       list.reads += 1;
     },
@@ -670,6 +675,24 @@ async function hostsList() {
     [Symbol.asyncDispose]: () => act(async () => root.unmount()),
   };
 }
+
+it("someone who isn't an owner reads who can seal charts, with no switch to press", async () => {
+  list.maySeal = "refused";
+  const at = document.createElement("div");
+  const root = createRoot(at);
+  await act(async () =>
+    root.render(
+      <AvalonVisualHosts
+        environmentId={EnvironmentId.make("env-1")}
+        orgId={AvalonOrgId.make("org-1")}
+      />,
+    ),
+  );
+  expect(at.textContent).toContain("Only an owner can choose where charts load from.");
+  expect(button(at, "Advanced")).toBeUndefined();
+  await act(async () => root.unmount());
+  list.maySeal = "granted";
+});
 
 it("the websites list opens under its switch and closes again", async () => {
   await using screen = await hostsList();

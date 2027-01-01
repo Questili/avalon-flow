@@ -74,6 +74,7 @@ import {
   AvalonSettingsStatus,
 } from "./settings/AvalonSettingsLayout";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonConnectionSecrets } from "./useAvalonConnectionSecrets";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 
 const makeKey = Schema.decodeSync(AvalonConnectionKey);
@@ -155,7 +156,8 @@ export function AvalonConnectionPage(props: {
     void run("account", "teammates", "change that", () =>
       setTeammatesAllowed({ environmentId, input: { ...ref, teammatesAllowed } }),
     );
-  const status = avalonConnectionStatus(connection, m);
+  const may = useAvalonConnectionSecrets(environmentId);
+  const status = avalonConnectionStatus(connection, m, may.key);
   const tools = detail?.tools ?? [];
   const rows = mail ? avalonMailToolOrder(avalonToolRows(tools)) : avalonToolRows(tools);
   // On a mail account the three choices above say what "suggested" would.
@@ -461,9 +463,10 @@ export function AvalonConnectionPage(props: {
           <AvalonSettingsRow
             title={m(COPY.keyLabel)}
             wrap
-            detail={m(MAIL.keyDetail)}
-            openLabel={m(COPY.replaceKeyTitle)}
-            onOpen={() => setEditing("key")}
+            detail={m(may.key ? MAIL.keyDetail : COPY.ownerReplacesKey)}
+            {...(may.key
+              ? { openLabel: m(COPY.replaceKeyTitle), onOpen: () => setEditing("key") }
+              : {})}
           />
         ) : null}
         {connection.auth === "oauth" && !signInNeeded ? (

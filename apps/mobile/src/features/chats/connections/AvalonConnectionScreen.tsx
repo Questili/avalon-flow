@@ -73,6 +73,7 @@ import { avalonCanReplaceConnectionKey } from "../avalonGuideRoutes";
 import { avalonOwnerLevelAtom } from "../state/avalonChatOnly";
 import { avalonClient } from "../state/avalonClient";
 import { avalonReadDisplay } from "../state/avalonFormLatch";
+import { useAvalonConnectionSecrets } from "../state/useAvalonConnectionSecrets";
 import { useAvalonHostAt } from "../state/useAvalonHost";
 import {
   avalonSignInInApp,
@@ -142,6 +143,7 @@ function ConnectionRecord(props: {
     avalonClient.connectionSetTeammatesAllowed.permissionAtom(environmentId),
   );
   const canSetKey = useAtomValue(avalonClient.connectionSetKey.permissionAtom(environmentId));
+  const may = useAvalonConnectionSecrets(environmentId);
   const accept = useAtomCommand(avalonClient.connectionAccept, { reportFailure: false });
   const refresh = useAtomCommand(avalonClient.connectionRefresh, { reportFailure: false });
   const update = useAtomCommand(avalonClient.connectionUpdate, { reportFailure: false });
@@ -199,7 +201,7 @@ function ConnectionRecord(props: {
     );
 
   const { connection } = detail;
-  const status = avalonConnectionStatus(connection, m);
+  const status = avalonConnectionStatus(connection, m, may.key);
   const mail = avalonIsMailConnection(connection);
   const opening = avalonTeammatesSwitch(connection, { personId: me?.personId, ownerLevel }, m);
   const openToTeammates = (teammatesAllowed: boolean) =>
@@ -507,6 +509,10 @@ function ConnectionRecord(props: {
                   navigation.navigate("AvalonConnectionEdit", { ...props.params, edit: "key" })
                 }
               />
+            ) : connection.auth === "key" && !may.key ? (
+              <View accessible className="bg-grouped-card">
+                <ListRowLayout label={m(COPY.keyLabel)} description={m(COPY.ownerReplacesKey)} />
+              </View>
             ) : null}
             <ListActionRow
               tone="accent"
