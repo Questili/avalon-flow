@@ -185,7 +185,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
           Cause.fail(
             new AvalonChatError({
               reason: "not_allowed",
-              message: "This session cannot let devices back in.",
+              message: "This device can't let other devices back in.",
             }),
           ),
         );
@@ -416,7 +416,7 @@ it("says what is true when nothing was kept out, and shows a refusal in the host
   container = await render();
   await letBackIn(container);
   expect(container.querySelector("[role=alert]")?.textContent).toBe(
-    "This session cannot let devices back in.",
+    "This device can't let other devices back in.",
   );
   // A refused press keeps the row, so it can be pressed again.
   expect(button(container, "Let back in Rhea's invented phone")?.disabled).toBe(false);

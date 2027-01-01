@@ -24,7 +24,7 @@ const FRESH_REASON_LABELS: Readonly<Record<string, ReasonLabel>> = {
   thread: (m) => m(msg("chat not eligible to continue")),
   chat: "new chat",
   marked: "read outside content",
-  ended: (m) => m(msg("no session to continue")),
+  ended: (m) => m(msg("nothing to continue")),
   foreign_run: "another run in between",
   size: "conversation too long",
   model: "model changed",

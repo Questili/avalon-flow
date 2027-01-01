@@ -1585,7 +1585,7 @@ ${body}`;
         ])
           assert.include(readme, file);
         assert.include(readme, "personal mailboxes, including your own, are left out");
-        assert.include(readme, "teammates' own services by label and host");
+        assert.include(readme, "teammates' own services by name and address");
 
         // Zero secrets, extra JSON keys, bad hosts, or private items of another person anywhere in the ZIP.
         for (const [, body] of zip) {

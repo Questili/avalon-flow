@@ -4746,7 +4746,7 @@ it.effect(
         sessionId: teammate.sessionId,
       };
       const coOwnerRefused = yield* people.letDeviceBackIn(member, theirs).pipe(Effect.flip);
-      assert.strictEqual(coOwnerRefused.message, "This session cannot let devices back in.");
+      assert.strictEqual(coOwnerRefused.message, "This device can't let other devices back in.");
       for (const session of [member, guest, chatOnly]) {
         // The RPC's own gate refuses it, and so does the service.
         assert.isTrue(

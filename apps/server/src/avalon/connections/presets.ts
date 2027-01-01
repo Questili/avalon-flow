@@ -139,9 +139,9 @@ export const SERVICES: ReadonlyArray<AvalonConnectionService> = [
   {
     service: "custom",
     label: "Another service",
-    purpose: "Any other, by its server address",
+    purpose: "Any other, by its address",
     available: true,
-    setup: "Paste the server address the service gives for connecting AI tools.",
+    setup: "Paste the address the service gives for connecting AI tools. It may call it an MCP server URL.",
     connect: "key",
     fields: ["url", "key"],
     needsSetup: false,

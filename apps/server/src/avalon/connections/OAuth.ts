@@ -100,15 +100,15 @@ const authServer = Effect.fn("AvalonOAuth.authServer")(function* (
     const document = yield* getJson(http, candidate);
     if (document === undefined) continue;
     if (str(document, "issuer") !== issuer)
-      return yield* fail("The service's sign-in server didn't describe itself consistently.");
+      return yield* fail("This service's sign-in details don't match, so Avalon Flow stopped. Ask the service for help.");
     const authorizationEndpoint = https(str(document, "authorization_endpoint"));
     const tokenEndpoint = https(str(document, "token_endpoint"));
     if (authorizationEndpoint === undefined || tokenEndpoint === undefined)
-      return yield* fail("The service's sign-in server is missing its sign-in addresses.");
+      return yield* fail("This service didn't say where to sign in. Ask the service for help.");
     // The MCP spec makes PKCE support a MUST, and its absence a reason to stop.
     if (!(strings(document, "code_challenge_methods_supported") ?? []).includes("S256"))
       return yield* fail(
-        "The service's sign-in server doesn't support Avalon Flow's secure sign-in.",
+        "This service doesn't support the secure sign-in Avalon Flow needs.",
       );
     const methods = strings(document, "token_endpoint_auth_methods_supported");
     return {
@@ -125,7 +125,7 @@ const authServer = Effect.fn("AvalonOAuth.authServer")(function* (
         !methods.includes("client_secret_post"),
     } satisfies AuthServer;
   }
-  return yield* fail("Avalon Flow couldn't find the service's sign-in server.");
+  return yield* fail("Avalon Flow couldn't find where to sign in to this service. Check its address.");
 });
 
 /**
@@ -155,7 +155,7 @@ export const discover = Effect.fn("AvalonOAuth.discover")(function* (
     .pipe(Effect.mapError(() => fail(`Avalon Flow couldn't reach ${new URL(mcpUrl).host}.`)));
   if (probe.status !== 401)
     return yield* fail(
-      `${new URL(mcpUrl).host} didn't ask Avalon Flow to sign in (HTTP ${probe.status}).`,
+      `${new URL(mcpUrl).host} didn't ask Avalon Flow to sign in. Check its address.`,
     );
   const challenge = challengeParams(probe.headers["www-authenticate"]);
   const target = new URL(mcpUrl);

@@ -229,7 +229,7 @@ export const leadThreadInstructions = (
 };
 
 export const GITHUB_GUARD_UNAVAILABLE_MESSAGE =
-  "Could not start the agent: the GitHub command guard could not be installed. Check server storage and permissions, then restart the server.";
+  "The agent couldn't start because its GitHub safety check couldn't be set up. Ask whoever runs Avalon Flow's computer to check its free space and permissions, then restart Avalon Flow.";
 
 class GitHubGuardUnavailable extends Schema.TaggedError<
   GitHubGuardUnavailable,

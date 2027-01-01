@@ -3012,7 +3012,7 @@ const make = Effect.gen(function* () {
       );
     const url = preset?.url ?? input.url;
     if (url === undefined || !URL.canParse(url))
-      return yield* fail("invalid_state", "Enter the server's address, starting with https://.");
+      return yield* fail("invalid_state", "Enter the service's address, starting with https://.");
     const host = normalizeHostname(new URL(url).hostname);
     const asked = input.allowInside !== undefined && normalizeHostname(input.allowInside) === host;
     const inside = insideOnly(new URL(url));
@@ -3502,7 +3502,7 @@ const make = Effect.gen(function* () {
             if (input.instructionsDigest !== row.instructionsDigest)
               return yield* fail(
                 "conflict",
-                "The server's instructions changed again since you looked. Look at them once more.",
+                "The service's instructions changed again since you looked. Look at them once more.",
               );
             yield* sql`UPDATE avalon_connections SET instructions_accepted_text = instructions_text,
                 instructions_accepted_digest = instructions_digest
@@ -4178,7 +4178,7 @@ const make = Effect.gen(function* () {
           input.secretUrl === undefined ? undefined : Redacted.value(input.secretUrl).trim();
       const address = url ?? secretUrl;
       if (address === undefined || !URL.canParse(address))
-        return yield* fail("invalid_state", `Paste the server address ${preset.label} gave you.`);
+        return yield* fail("invalid_state", `Paste the address ${preset.label} gave you.`);
       const refused = urlRefusal(new URL(address));
       if (refused !== undefined) return yield* fail("invalid_state", refused);
       plan = yield* OAuth.discover(http, address);

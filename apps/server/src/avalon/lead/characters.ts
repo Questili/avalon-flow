@@ -283,7 +283,7 @@ export const setCharacter = Effect.fn("AvalonCharacters.set")(function* (
     { key: row.key },
     {
       body: own.trim(),
-      summary: by === undefined ? "Set from the host" : "Edited on its page",
+      summary: by === undefined ? "Set on Avalon Flow's computer" : "Edited on its page",
       originKey: `${STORED_ID.characterSet}${agentId}:${now}`,
     },
   );

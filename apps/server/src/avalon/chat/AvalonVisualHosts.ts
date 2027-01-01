@@ -38,11 +38,11 @@ const notAllowed = new AvalonChatError({
 });
 const invalid = new AvalonChatError({
   reason: "invalid_state",
-  message: "Enter a host name such as tiles.example.com: no address, port or path.",
+  message: "Enter a website name such as tiles.example.com, without https:// or anything after it.",
 });
 const full = new AvalonChatError({
   reason: "limit",
-  message: `Visuals can load from at most ${AVALON_VISUAL_MAX_HOSTS} hosts. Remove one first.`,
+  message: `Visuals can load from at most ${AVALON_VISUAL_MAX_HOSTS} websites. Remove one first.`,
 });
 const isChatError = Schema.is(AvalonChatError);
 const mapError = (cause: unknown): HostsError =>

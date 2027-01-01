@@ -377,7 +377,7 @@ describe("a server inside the owner's own network", () => {
     await using _screen = await render(screen());
     await userEvent.click(page.getByRole("button", { name: "Add service" }));
     const dialog = page.getByRole("dialog");
-    await userEvent.type(dialog.getByLabelText("Server address"), "https://10.0.0.7/mcp");
+    await userEvent.type(dialog.getByLabelText("Service address"), "https://10.0.0.7/mcp");
     await userEvent.type(dialog.getByLabelText("Name"), "Office files");
     await userEvent.click(dialog.getByRole("button", { name: "Connect" }));
     const ask = "10.0.0.7 is inside your own network. Allow this connection to reach it?";

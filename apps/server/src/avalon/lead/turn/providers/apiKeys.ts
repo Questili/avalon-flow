@@ -35,7 +35,7 @@ const native = {
   opencode: ["OPENCODE_API_KEY", "OPENCODE_BASE_URL"],
 } satisfies Record<(typeof AVALON_API_KEY_DRIVERS)[number], readonly [string, string]>;
 
-export const needsKey = "This host uses API keys only. Add an API key in AI accounts.";
+export const needsKey = "Avalon Flow uses API keys only. Add an API key in AI accounts.";
 const filtered =
   /^(?:ANTHROPIC_|CLAUDE_|CODEX_|OPENAI_|GOOGLE_|GEMINI_|AGY_|OPENCODE_|T3CODE_CODEX_|AVALON_PROVIDER_|XDG_(?:CONFIG|DATA|CACHE|STATE)_HOME$)/i;
 const clean = (env: NodeJS.ProcessEnv) =>

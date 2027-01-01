@@ -83,15 +83,15 @@ export const AVALON_CONNECTIONS_COPY = {
   nameLabel: msg("Name"),
   nameOptional: msg("Name (optional)"),
   namePlaceholder: msg("Shown to you and your agents"),
-  urlLabel: msg("Server address"),
+  urlLabel: msg("Service address"),
   urlPlaceholder: "https://mcp.example.com/mcp",
   keyLabel: msg("Key"),
   keyPlaceholder: msg("Paste the key"),
   keyHint: AVALON_KEY_KEPT,
-  keyOptional: msg("Leave empty if the server needs no key."),
+  keyOptional: msg("Leave empty if the service needs no key."),
   headerLabel: msg("Header name (optional)"),
   headerPlaceholder: msg("For example, X-API-Key"),
-  headerHint: msg("Only if the server wants the key in a header of its own."),
+  headerHint: msg("Only if the service wants the key in a header of its own."),
   connect: msg("Connect"),
   connecting: msg("Connecting…"),
   soon: msg("Can't be added yet"),
@@ -110,7 +110,7 @@ export const AVALON_CONNECTIONS_COPY = {
   needsSetup: msg("Needs setup"),
   orgLabel: msg("Organization"),
   orgPlaceholder: msg("Optional, for example my-company"),
-  secretUrlLabel: msg("Server address"),
+  secretUrlLabel: msg("Service address"),
   secretUrlPlaceholder: "https://…zohomcp.com/mcp/…",
   secretUrlHint: msg(
     "This address works like a password. Avalon Flow stores it and never shows it again.",
@@ -225,7 +225,7 @@ function avalonConnectionErrorText(message: string, resolve: M = mSource): strin
   if (/redirect/i.test(message))
     return resolve(msg`${{ message }} Use the address the redirect points to.`);
   if (/HTTP (404|405)/.test(message))
-    return resolve(msg`${{ message }} Check the server address the service gave you.`);
+    return resolve(msg`${{ message }} Check the address the service gave you.`);
   return message;
 }
 
@@ -879,7 +879,7 @@ export function avalonSignInCheck(
     if (secretUrl === "")
       return {
         ok: false,
-        problem: resolve(msg`Paste the server address ${{ label: service.label }} gave you.`),
+        problem: resolve(msg`Paste the address ${{ label: service.label }} gave you.`),
       };
     if (!URL.canParse(secretUrl) || new URL(secretUrl).protocol !== "https:")
       return { ok: false, problem: resolve(msg("The address should start with https://.")) };
@@ -952,7 +952,7 @@ export function avalonConnectionAddCheck(
       problem: resolve(msg`Paste your ${{ label: service.label }} key to connect.`),
     };
   if (draft.service === "custom") {
-    if (url === "") return { ok: false, problem: resolve(msg("Enter the server's address.")) };
+    if (url === "") return { ok: false, problem: resolve(msg("Enter the service's address.")) };
     if (!URL.canParse(url) || new URL(url).protocol !== "https:")
       return { ok: false, problem: resolve(msg("The address should start with https://.")) };
     if (header !== "" && key === "")

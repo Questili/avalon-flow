@@ -80,7 +80,7 @@ vi.mock("../state/use-atom-command", async () => {
               Cause.fail(
                 new AvalonChatError({
                   reason: "not_allowed",
-                  message: "This session cannot let devices back in.",
+                  message: "This device can't let other devices back in.",
                 }),
               ),
             );
@@ -405,7 +405,7 @@ describe("the owner's own device signed out on purpose", () => {
     await letBackIn();
     await expect
       .element(page.getByRole("alert"))
-      .toHaveTextContent("This session cannot let devices back in.");
+      .toHaveTextContent("This device can't let other devices back in.");
     // A refused press keeps the row, so it can be pressed again.
     await expect
       .element(page.getByRole("button", { name: "Let back in Rhea's invented phone" }))
