@@ -9,7 +9,13 @@ const decode = Schema.decodeUnknownOption(AvalonInviteLookResult);
 
 /** `unknown` when the host didn't say: out of reach, slow, or too old to be asked. */
 export type AvalonInviteSeen =
-  | { readonly _tag: "seen"; readonly company: string | null; readonly inviter: string | null }
+  | {
+      readonly _tag: "seen";
+      readonly company: string | null;
+      readonly inviter: string | null;
+      /** Set where this browser is already signed in there as a teammate. */
+      readonly switching: AvalonInviteLookResult["switching"] | null;
+    }
   | { readonly _tag: "spent" }
   | { readonly _tag: "unknown" };
 
@@ -34,7 +40,12 @@ export function lookAtAvalonInvite(
     if (response.status === 400) return { _tag: "spent" };
     const seen = response.ok ? Option.getOrNull(decode(await response.json())) : null;
     if (seen === null) return UNKNOWN;
-    return { _tag: "seen", company: seen.companyName ?? null, inviter: seen.inviterName ?? null };
+    return {
+      _tag: "seen",
+      company: seen.companyName ?? null,
+      inviter: seen.inviterName ?? null,
+      switching: seen.switching ?? null,
+    };
   };
   const { promise, resolve } = Promise.withResolvers<AvalonInviteSeen>();
   // A slow host never holds the join back.

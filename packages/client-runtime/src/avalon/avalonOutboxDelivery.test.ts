@@ -21,6 +21,7 @@ describe("createAvalonOutboxDelivery", () => {
     const environmentId = EnvironmentId.make("env-1");
     const chatId = AvalonChatId.make("chat-1");
     const sentRefs: Array<ReadonlyArray<AvalonMessageRefInput> | undefined> = [];
+    const authors: Array<string | undefined> = [];
     let stored: string | null = null;
     let seq = 0;
 
@@ -36,11 +37,15 @@ describe("createAvalonOutboxDelivery", () => {
         _registry: AtomRegistry.AtomRegistry,
         payload: {
           readonly environmentId: EnvironmentId;
-          readonly input: { readonly refs?: ReadonlyArray<AvalonMessageRefInput> };
+          readonly input: {
+            readonly refs?: ReadonlyArray<AvalonMessageRefInput>;
+            readonly writtenAs?: string;
+          };
         },
       ) =>
         Effect.sync(() => {
           sentRefs.push(payload.input.refs);
+          authors.push(payload.input.writtenAs);
           return { messageId: "m-1" } as unknown as AvalonMessage;
         }),
     };
@@ -107,5 +112,7 @@ describe("createAvalonOutboxDelivery", () => {
         { _tag: "space", space: "sales", page: "pipeline" },
       ],
     ]);
+    // The host refuses it from anyone else, should this browser's session have changed hands.
+    expect(authors).toEqual(["owner-1"]);
   });
 });

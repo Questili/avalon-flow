@@ -9,8 +9,13 @@ import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
-import { AVALON_JOIN_LINK_SPENT, mapAvalonInviteError } from "./avalonInviteOnboarding.ts";
+import {
+  AVALON_JOIN_LINK_SPENT,
+  avalonJoinUnanswered,
+  mapAvalonInviteError,
+} from "./avalonInviteOnboarding.ts";
 import { BearerConnectionCredential, BearerConnectionProfile } from "../connection/catalog.ts";
 import * as ConnectionDriver from "../connection/driver.ts";
 import { BearerConnectionTarget } from "../connection/model.ts";
@@ -43,6 +48,8 @@ function layerInviteOnboarding(
   calls: Array<{ readonly url: string; readonly init: RequestInit }>,
   storage: InMemoryStorage = makeInMemoryStorage(),
   transport?: typeof fetch,
+  /** What a proxy answers to the first joins instead of the host. */
+  lostJoins: Array<number> = [],
 ) {
   const fetchFn = ((input, init = {}) => {
     const url = String(input);
@@ -60,6 +67,8 @@ function layerInviteOnboarding(
       );
     }
     if (url.endsWith(AVALON_INVITE_ACCEPT_ROUTE)) {
+      const lost = lostJoins.shift();
+      if (lost !== undefined) return Promise.resolve(new Response(null, { status: lost }));
       return Promise.resolve(
         Response.json({
           orgId: "test-team",
@@ -78,8 +87,14 @@ function layerInviteOnboarding(
     }
     return Promise.reject(new Error(`Unexpected request: ${url}`));
   }) satisfies typeof fetch;
+  // Each proof is told apart: the first is all 01, the second all 02.
+  let made = 0;
   // The app's own stores, in memory; the connection itself is never attempted here.
   const dependencies = Layer.mergeAll(
+    Layer.succeed(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size).fill(++made)),
+    ),
     Layer.unwrap(
       makeFakePlatform({
         storage,
@@ -132,9 +147,66 @@ describe("redeeming a teammate's invite while connecting", () => {
       const body = calls[1]?.init.body;
       expect(
         JSON.parse(body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body)),
-      ).toEqual({ secret: "org.invite.secret", label: "T3 Code Test" });
+      ).toEqual({
+        secret: "org.invite.secret",
+        label: "T3 Code Test",
+        attempt: "01".repeat(32),
+      });
     }),
   );
+
+  it.effect("joins again with the same proof when the first answer was lost", () => {
+    const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+    return Effect.gen(function* () {
+      const link = "https://remote.example.test/avalon/invite#org.lost.secret";
+      yield* joinWith(link).pipe(Effect.flip);
+      expect(avalonJoinUnanswered(link)).toBe(true);
+      yield* joinWith(link);
+      expect(avalonJoinUnanswered(link)).toBe(false);
+      yield* joinWith("https://remote.example.test/avalon/invite#org.other.secret").pipe(
+        Effect.exit,
+      );
+      const proofs = calls
+        .filter(({ url }) => url.endsWith(AVALON_INVITE_ACCEPT_ROUTE))
+        .map(({ init: { body } }) =>
+          JSON.parse(body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body)),
+        )
+        .map(({ attempt }) => attempt);
+      expect(proofs.slice(0, 2)).toEqual(["01".repeat(32), "01".repeat(32)]);
+      expect(proofs.slice(2)).not.toContain(proofs[0]);
+    }).pipe(Effect.provide(layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502])));
+  });
+
+  it.effect("gives its proof to no other host, and drops it once the host refuses the link", () => {
+    const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+    return Effect.gen(function* () {
+      const link = "https://remote.example.test/avalon/invite#org.moved.secret";
+      const elsewhere = "https://elsewhere.example.test/avalon/invite#org.moved.secret";
+      yield* joinWith(link).pipe(Effect.flip);
+      expect(avalonJoinUnanswered(elsewhere)).toBe(false);
+      yield* joinWith(elsewhere).pipe(Effect.flip);
+      // The other host's no says nothing about this one.
+      expect([avalonJoinUnanswered(elsewhere), avalonJoinUnanswered(link)]).toEqual([false, true]);
+      yield* joinWith(link).pipe(Effect.flip);
+      expect(avalonJoinUnanswered(link)).toBe(false);
+      const sent = calls
+        .filter(({ url }) => url.endsWith(AVALON_INVITE_ACCEPT_ROUTE))
+        .map(({ url, init: { body } }) => [
+          new URL(url).host,
+          JSON.parse(body instanceof Uint8Array ? new TextDecoder().decode(body) : String(body))
+            .attempt,
+        ]);
+      expect(sent).toEqual([
+        ["remote.example.test", "01".repeat(32)],
+        ["elsewhere.example.test", "02".repeat(32)],
+        ["remote.example.test", "01".repeat(32)],
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerInviteOnboarding(calls, makeInMemoryStorage(), undefined, [502, 400, 400]),
+      ),
+    );
+  });
 
   it.effect("keeps a link reader exception a typed failure and sends nothing", () => {
     const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];

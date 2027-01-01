@@ -122,6 +122,8 @@ const exceptions: Readonly<Record<string, string>> = {
   "open/AvalonOpen.ts": "ROW_CAP",
   // The unauthenticated invite accept: tries per address and the addresses remembered, not agent work.
   "people/http.ts": "ACCEPT_RATE_MAX_ATTEMPTS ACCEPT_RATE_MAX_KEYS",
+  // Joins whose answer may still be asked for again: the memory they take, not agent work.
+  "people/joinAnswers.ts": "MAX_KEPT",
   "people/leaver.ts": "LABEL_MAX",
   "persistence/migrations/K210_PartnerReimbursements.ts": "MAX_FIELDS",
   "pulse/AvalonPulse.ts": "READ_CAP",

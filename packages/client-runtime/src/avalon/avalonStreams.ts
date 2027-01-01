@@ -321,7 +321,13 @@ export const onAvalonDirectChatsChange =
 export function avalonInboxStream(
   input: Omit<AvalonChatsSubscribeInput, "resumeFrom">,
   sessionEnds: AvalonSessionEnds = avalonSessionEnds,
-) {
+  /** What the device kept is the last person's once the host names someone else. */
+  readsCache = true,
+): Stream.Stream<
+  AvalonSynced<AvalonInboxState>,
+  unknown,
+  EnvironmentSupervisor.EnvironmentSupervisor
+> {
   return Stream.unwrap(
     Effect.gen(function* () {
       const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
@@ -337,8 +343,21 @@ export function avalonInboxStream(
       const sessionGone = () =>
         sessionEnds.namespaceOf(environmentId).sessionId !== namespace.sessionId ||
         sessionEnds.chats.isEvicted(namespace);
-      const cached = Option.map(yield* inboxCache.load(environmentId, key), cacheableInbox);
-      if (sessionGone()) return Stream.succeed(avalonEndedView(emptyAvalonInbox));
+      // An identity switch ends the last person's inbox, never the access of whoever came next.
+      const asNextPerson = Stream.suspend(() =>
+        Stream.succeed<AvalonSynced<AvalonInboxState>>({
+          value: emptyAvalonInbox,
+          live: false,
+          savedAt: null,
+        }).pipe(Stream.concat(avalonInboxStream(input, sessionEnds, false))),
+      );
+      const cached = readsCache
+        ? Option.map(yield* inboxCache.load(environmentId, key), cacheableInbox)
+        : Option.none();
+      if (sessionGone())
+        return sessionEnds.hasSuccessor(environmentId)
+          ? asNextPerson
+          : Stream.succeed(avalonEndedView(emptyAvalonInbox));
       // Set the moment this session ends here, before its queued end reaches the stream.
       let gone = false;
       let state = Option.match(cached, { onNone: () => emptyAvalonInbox, onSome: (c) => c.inbox });
@@ -389,14 +408,16 @@ export function avalonInboxStream(
         ),
       );
       const accessEnding = avalonAccessEndSignals(supervisor.state).pipe(
-        Stream.map((event) => ({ request: undefined, event, keepCache: false })),
+        Stream.map((event) => ({ request: undefined, event, keepCache: false, passedOn: false })),
       );
       // This device ended the session (removal, sign-out, a new person): nothing more of it saves.
-      // An identity switch leaves the cache, which notices the next person, in place.
+      // An identity switch leaves the cache, which notices the next person, in place, and goes on
+      // as theirs.
       const sessionEnding = Stream.callback<{
         readonly request: undefined;
         readonly event: { readonly _tag: "ended" };
         readonly keepCache: boolean;
+        readonly passedOn: boolean;
       }>((queue) =>
         Effect.acquireRelease(
           Effect.sync(() => {
@@ -407,6 +428,7 @@ export function avalonInboxStream(
                 request: undefined,
                 event: { _tag: "ended" },
                 keepCache: true,
+                passedOn: sessionEnds.hasSuccessor(environmentId),
               });
               return () => {};
             }
@@ -418,12 +440,14 @@ export function avalonInboxStream(
                 request: undefined,
                 event: { _tag: "ended" },
                 keepCache: end.successor !== undefined,
+                passedOn: end.successor != null,
               });
             });
           }),
           (unsubscribe) => Effect.sync(unsubscribe),
         ),
       );
+      let passedOn = false;
       const updates = Stream.merge(events, Stream.merge(accessEnding, sessionEnding)).pipe(
         Stream.takeUntil(({ event }) => event._tag === "ended"),
         Stream.tap((update) =>
@@ -431,8 +455,12 @@ export function avalonInboxStream(
             ? Effect.void
             : saver.discardAnd("keepCache" in update && update.keepCache ? Effect.void : evict),
         ),
-        Stream.map(({ request, event }): ReadonlyArray<AvalonSynced<AvalonInboxState>> => {
-          if (event._tag === "ended") return [avalonEndedView(emptyAvalonInbox)];
+        Stream.map((update): ReadonlyArray<AvalonSynced<AvalonInboxState>> => {
+          const { request, event } = update;
+          if (event._tag === "ended") {
+            passedOn = "passedOn" in update && update.passedOn;
+            return passedOn ? [] : [avalonEndedView(emptyAvalonInbox)];
+          }
           if (gone || sessionGone()) return [];
           // An old socket may have queued another event before the new one took its cursor.
           if (request !== undefined && request !== attempt) return [];
@@ -470,6 +498,7 @@ export function avalonInboxStream(
           return [{ value: next, live: true, savedAt }];
         }),
         Stream.flattenIterable,
+        Stream.concat(Stream.suspend(() => (passedOn ? asNextPerson : Stream.empty))),
       );
       return Option.match(cached, {
         onNone: () => updates,

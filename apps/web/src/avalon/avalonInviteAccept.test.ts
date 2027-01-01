@@ -4,6 +4,7 @@ import {
   acceptAvalonInvite,
   avalonInviteMayRetry,
   avalonInviteOutcome,
+  avalonJoinUnanswered,
 } from "./avalonInviteAccept";
 
 describe("avalonInviteOutcome", () => {
@@ -57,6 +58,75 @@ describe("acceptAvalonInvite", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("sends the same proof again until the host gives a definite answer, and never the same for another link", async () => {
+    const statuses = [502, 204, 502];
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(null, { status: statuses.shift() ?? 500 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      expect(avalonJoinUnanswered("org.one.secret")).toBe(false);
+      expect(await acceptAvalonInvite("org.one.secret")).toBe("unreachable");
+      expect(avalonJoinUnanswered("org.one.secret")).toBe(true);
+      expect(await acceptAvalonInvite("org.one.secret", { again: true })).toBe("joined");
+      expect(avalonJoinUnanswered("org.one.secret")).toBe(false);
+      await acceptAvalonInvite("org.two.secret");
+      const [first, second, other] = fetchMock.mock.calls.map(
+        ([, init]) => JSON.parse(String(init?.body)).attempt as string,
+      );
+      expect(first).toMatch(/^[a-f0-9]{64}$/);
+      expect(second).toBe(first);
+      expect(other).not.toBe(first);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps a second link's proof when the first link's answer comes late", async () => {
+    let answerFirst = (_: Response) => {};
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockReturnValueOnce(new Promise<Response>((resolve) => (answerFirst = resolve)))
+        .mockResolvedValueOnce(new Response(null, { status: 502 })),
+    );
+    try {
+      const first = acceptAvalonInvite("org.slow.secret");
+      expect(await acceptAvalonInvite("org.next.secret")).toBe("unreachable");
+      answerFirst(new Response(null, { status: 204 }));
+      expect(await first).toBe("joined");
+      expect(avalonJoinUnanswered("org.next.secret")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each(["damaged", "org.secret", "org..secret", "org.invite.", "org.invite.secret.more"])(
+    "keeps nothing of a damaged link and sends no proof with it: %s",
+    async (link) => {
+      const setItem = vi.fn();
+      vi.stubGlobal("window", { sessionStorage: { getItem: () => null, setItem } });
+      const fetchMock = vi.fn(
+        async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          new Response(null, { status: 502 }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      try {
+        expect(await acceptAvalonInvite(link)).toBe("unreachable");
+        expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+          secret: link,
+          label: "Browser",
+        });
+        expect(setItem).not.toHaveBeenCalled();
+        expect(avalonJoinUnanswered(link)).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("sends replace: true only when confirmed and keeps conflict non-retriable", async () => {
     const statuses = [409, 204];

@@ -8,11 +8,14 @@ import {
   AvalonInviteAcceptResult,
 } from "@t3tools/contracts/avalonPeople";
 import { AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import { AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import { avalonInviteLookOf } from "@t3tools/shared/avalonInviteLook";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -40,6 +43,7 @@ import { AvalonServer, type Services } from "../AvalonServer.ts";
 import { setProfile } from "../work/companyProfile.ts";
 import * as AvalonPeopleHttp from "./http.ts";
 import * as People from "./AvalonPeople.ts";
+import { makeJoinAnswers } from "./joinAnswers.ts";
 
 const identities = AvalonIdentity.layer.pipe(
   Layer.provide(
@@ -211,6 +215,49 @@ it.effect("guards cookie invites and identifies the device that redeems a bearer
     assert.equal(tls.status, 204);
     assert.match(tls.headers.get("set-cookie") ?? "", /Secure/);
 
+    // The answer to a join can be lost after the link is taken. The device that asked gets the same
+    // sign-in again; nobody else with the link does, nor anyone once a device has used it.
+    const sameSite = { ...json, origin: "http://avalon.example" };
+    const sessions = yield* SessionStore;
+    const joinWith = (secret: string, attempt?: string) =>
+      accept(JSON.stringify({ secret, ...(attempt === undefined ? {} : { attempt }) }), sameSite);
+    const cookieOf = (response: Response) =>
+      (response.headers.get("set-cookie") ?? "").split(";")[0]!;
+    const mine = "a".repeat(64);
+    const lostLink = (yield* makeInvite).secret;
+    const counted = sql<{ n: number }>`SELECT COUNT(*) AS n FROM avalon_session_bindings`;
+    const [beforeJoin] = yield* counted;
+    const [lost, pressedTwice] = yield* Effect.all(
+      [joinWith(lostLink, mine), joinWith(lostLink, mine)],
+      { concurrency: 2 },
+    );
+    assert.deepEqual([lost.status, pressedTwice.status], [204, 204]);
+    assert.equal(cookieOf(pressedTwice), cookieOf(lost));
+    for (const other of [undefined, "b".repeat(64)]) {
+      const refused = yield* joinWith(lostLink, other);
+      assert.equal(refused.status, 400);
+      assert.isNull(refused.headers.get("set-cookie"));
+    }
+    const again = yield* joinWith(lostLink, mine);
+    assert.equal(again.status, 204);
+    assert.equal(cookieOf(again), cookieOf(lost));
+    const [afterJoin] = yield* counted;
+    assert.equal(afterJoin!.n, beforeJoin!.n + 1);
+    const joined = yield* sessions.verify(cookieOf(lost).slice(cookieOf(lost).indexOf("=") + 1));
+    yield* sessions.markConnected(joined.sessionId);
+    assert.equal((yield* joinWith(lostLink, mine)).status, 400);
+
+    // Nor does it bring back a sign-in the owner has ended, or outlast a few minutes.
+    const ended = (yield* makeInvite).secret;
+    const endedCookie = cookieOf(yield* joinWith(ended, mine));
+    const endedSession = yield* sessions.verify(endedCookie.slice(endedCookie.indexOf("=") + 1));
+    yield* sessions.revoke(endedSession.sessionId);
+    assert.equal((yield* joinWith(ended, mine)).status, 400);
+    const late = (yield* makeInvite).secret;
+    assert.equal((yield* joinWith(late, mine)).status, 204);
+    yield* TestClock.adjust("11 minutes");
+    assert.equal((yield* joinWith(late, mine)).status, 400);
+
     for (const [userAgent, deviceType, route] of [
       [
         "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/131.0.0.0",
@@ -355,6 +402,41 @@ it.effect(
       assert.equal(teammateWithoutReplace.status, 409);
       assert.isNull(teammateWithoutReplace.headers.get("set-cookie"));
 
+      // Only a browser signed in as a teammate hears whom the link would switch it to, and what
+      // made in it ends with the switch.
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`INSERT INTO avalon_people_invites (invite_id, org_id, display_name, handle,
+          secret_hash, created_at, expires_at, made_by_session_id)
+        VALUES ('sent-here', ${identity.owner.orgId}, 'Sent', 'sent', 'x', 0, 9e15,
+          ${activeTeammate.sessionId})`;
+      const switching = (cookie?: string) =>
+        Effect.promise(async () => {
+          const seen = await handler(
+            new Request(`http://avalon.example${AVALON_INVITE_LOOK_ROUTE}`, {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                ...(cookie ? { cookie: `${sessions.cookieName}=${cookie}` } : {}),
+              },
+              body: JSON.stringify(
+                avalonInviteLookOf(`http://localhost/avalon/invite#${targetInvite.secret}`)!.look,
+              ),
+            }),
+            routeContext,
+          );
+          return ((await seen.json()) as { switching?: unknown }).switching;
+        });
+      assert.isUndefined(yield* switching());
+      assert.isUndefined(yield* switching(ownerBrowser.token));
+      assert.isUndefined(yield* switching(revokedTeammate.accessToken));
+      assert.deepEqual(yield* switching(activeTeammate.accessToken), {
+        from: "Active Teammate",
+        to: "Incoming Teammate",
+        same: false,
+        keysMade: 0,
+        invitesMade: 1,
+      });
+
       // Active teammate cookie succeeds once replace: true is confirmed.
       const teammateWithReplace = yield* accept(
         { secret: targetInvite.secret, replace: true },
@@ -362,6 +444,29 @@ it.effect(
       );
       assert.equal(teammateWithReplace.status, 204);
       assert.match(teammateWithReplace.headers.get("set-cookie") ?? "", /HttpOnly/);
+      // Nothing holds the previous person's session any more, so it ends.
+      assert.isTrue(
+        Option.isNone(yield* sessions.verify(activeTeammate.accessToken).pipe(Effect.option)),
+      );
+
+      // A switch asked again, its answer lost, gives the same sign-in and never ends it: the browser
+      // may already hold the new cookie, or still the old one.
+      const tokenOf = (response: Response) =>
+        (response.headers.get("set-cookie") ?? "").split(";")[0]!.split("=")[1]!;
+      const before = tokenOf(teammateWithReplace);
+      const nextInvite = yield* people.createInvite(ownerSession, {
+        orgId: identity.owner.orgId,
+        displayName: "Next Teammate",
+      });
+      const switchAgain = { secret: nextInvite.secret, replace: true, attempt: "a".repeat(64) };
+      const switched = tokenOf(yield* accept(switchAgain, before));
+      assert.isTrue(Option.isNone(yield* sessions.verify(before).pipe(Effect.option)));
+      for (const cookie of [switched, before]) {
+        const repeated = yield* accept(switchAgain, cookie);
+        assert.equal(repeated.status, 204);
+        assert.equal(tokenOf(repeated), switched);
+        assert.isTrue(Option.isSome(yield* sessions.verify(switched).pipe(Effect.option)));
+      }
 
       // A revoked/expired cookie resolves to unauthenticated and can redeem a fresh invite without replace: true.
       const freshInvite = yield* people.createInvite(ownerSession, {
@@ -372,6 +477,135 @@ it.effect(
       assert.equal(returning.status, 204);
       assert.match(returning.headers.get("set-cookie") ?? "", /HttpOnly/);
     }).pipe(Effect.provide(layer)),
+);
+
+it.effect("forgets a join's answer on time, with no other join to prompt it", () =>
+  Effect.gen(function* () {
+    const kept = new Map();
+    const answerJoin = yield* makeJoinAnswers(yield* Effect.scope, kept);
+    const people = yield* People.AvalonPeople;
+    const { orgId } = (yield* AvalonIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const { secret } = yield* people.createInvite(ownerSession, { orgId, displayName: "Kept" });
+    yield* answerJoin({ secret, attempt: "a".repeat(64) }, people.accept({ secret }));
+    yield* TestClock.adjust("9 minutes");
+    assert.equal(kept.size, 1);
+    yield* TestClock.adjust("1 minute");
+    assert.equal(kept.size, 0);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a join isn't finished again once the person is removed, or the host has restarted", () =>
+  Effect.gen(function* () {
+    const people = yield* People.AvalonPeople;
+    const sql = yield* SqlClient.SqlClient;
+    const auth = yield* EnvironmentAuth;
+    const { orgId } = (yield* AvalonIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const context = yield* Effect.context<
+      | SqlClient.SqlClient
+      | AvalonIdentity
+      | SessionStore
+      | Repository.AvalonChatRepository
+      | Hub.AvalonChatHub
+    >();
+    const routeContext = yield* Layer.build(
+      Layer.mergeAll(
+        Layer.succeed(AvalonServer)({
+          taskCardUpdater: Layer.empty,
+          services: Option.some(context as unknown as Context.Context<Services>),
+          subscribeForViewer: Option.none(),
+        }),
+        Layer.succeedContext(context),
+      ),
+    );
+    /** A host just started over this test's database: what it holds in memory is its own. */
+    const startHost = Effect.gen(function* () {
+      const { handler, dispose } = HttpRouter.toWebHandler(
+        AvalonPeopleHttp.layer.pipe(
+          Layer.provide(Layer.succeed(EnvironmentAuth, auth)),
+          Layer.provide(HttpServer.layerServices),
+        ),
+        { disableLogger: true },
+      );
+      yield* Effect.addFinalizer(() => Effect.promise(dispose));
+      return Effect.fn("test.join")(function* (secret: string) {
+        const response = yield* Effect.promise(() =>
+          handler(
+            new Request(`http://avalon.example${AVALON_INVITE_BROWSER_ACCEPT_ROUTE}`, {
+              method: "POST",
+              headers: {
+                host: "avalon.example",
+                origin: "http://avalon.example",
+                "content-type": "application/json",
+              },
+              body: JSON.stringify({ secret, attempt: "a".repeat(64) }),
+            }),
+            routeContext,
+          ),
+        );
+        return [response.status, response.headers.has("set-cookie")];
+      });
+    });
+    const sessionsOf = Effect.fn("test.sessionsOf")(function* (displayName: string) {
+      return yield* sql<{ personId: string; sessionId: string; live: number }>`
+        SELECT p.person_id AS "personId", s.session_id AS "sessionId", s.revoked_at IS NULL AS live
+        FROM avalon_people p JOIN avalon_session_bindings b ON b.person_id = p.person_id
+        JOIN auth_sessions s ON s.session_id = b.session_id
+        WHERE p.display_name = ${displayName}`;
+    });
+
+    const join = yield* startHost;
+    const removed = yield* people.createInvite(ownerSession, { orgId, displayName: "Removed" });
+    assert.deepEqual(yield* join(removed.secret), [204, true]);
+    const [before] = yield* sessionsOf("Removed");
+    yield* people.removeAccess(ownerSession, {
+      orgId,
+      personId: AvalonPersonId.make(before!.personId),
+    });
+    assert.deepEqual(yield* join(removed.secret), [400, false]);
+    assert.deepEqual(yield* sessionsOf("Removed"), [{ ...before!, live: 0 }]);
+    const { removed: gone } = yield* people.list(ownerSession, orgId);
+    assert.include(JSON.stringify(gone), before!.personId);
+
+    const kept = yield* people.createInvite(ownerSession, { orgId, displayName: "Kept" });
+    assert.deepEqual(yield* join(kept.secret), [204, true]);
+    const joined = yield* sessionsOf("Kept");
+    assert.lengthOf(joined, 1);
+    const joinAfterRestart = yield* startHost;
+    assert.deepEqual(yield* joinAfterRestart(kept.secret), [400, false]);
+    assert.deepEqual(yield* sessionsOf("Kept"), joined);
+  }).pipe(Effect.provide(layer)),
+);
+
+it.effect("a slow join holds back a second press of its own link, and no other link", () =>
+  Effect.gen(function* () {
+    const answerJoin = yield* makeJoinAnswers(yield* Effect.scope);
+    const people = yield* People.AvalonPeople;
+    const { orgId } = (yield* AvalonIdentity).owner;
+    yield* pairSession(ownerSession.sessionId);
+    const slow = yield* people.createInvite(ownerSession, { orgId, displayName: "Slow" });
+    const quick = yield* people.createInvite(ownerSession, { orgId, displayName: "Quick" });
+    const started = yield* Deferred.make<void>();
+    const finish = yield* Deferred.make<void>();
+    const press = answerJoin(
+      { secret: slow.secret, attempt: "a".repeat(64) },
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(finish)),
+        Effect.andThen(people.accept({ secret: slow.secret })),
+      ),
+    );
+    const first = yield* Effect.forkChild(press);
+    yield* Deferred.await(started);
+    const second = yield* Effect.forkChild(press);
+    yield* answerJoin(
+      { secret: quick.secret, attempt: "b".repeat(64) },
+      people.accept({ secret: quick.secret }),
+    );
+    yield* Deferred.succeed(finish, undefined);
+    const answer = yield* Fiber.join(first);
+    assert.equal((yield* Fiber.join(second)).sessionId, answer.sessionId);
+  }).pipe(Effect.provide(layer)),
 );
 
 class AuthTestApi extends HttpApi.make("environment").add(EnvironmentHttpApi.groups.auth) {}

@@ -23,14 +23,17 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
+import { isChatOnly } from "../../auth/chatOnlyConfig.ts";
 import { EnvironmentAuth } from "../../auth/EnvironmentAuth.ts";
 import { SessionStore } from "../../auth/SessionStore.ts";
 import { deriveAuthClientMetadata } from "../../auth/utils.ts";
 import { requestUrl } from "../../requestUrl.ts";
+import { signOutOwnSession } from "../auth/signOut.ts";
 import { AvalonIdentity } from "../chat/AvalonIdentity.ts";
 import { companyName } from "../work/companyProfile.ts";
 import { AvalonServer } from "../AvalonServer.ts";
 import * as People from "./AvalonPeople.ts";
+import { makeJoinAnswers } from "./joinAnswers.ts";
 
 const decodeLook = Schema.decodeUnknownEffect(AvalonInviteLook);
 // An org id, an invite id and a digest; anything near this size is not one.
@@ -164,12 +167,18 @@ export const layer = Layer.effectDiscard(
         );
         if (Option.isNone(input)) return badBody();
         const people = yield* People.make.pipe(Effect.provideContext(services.value));
-        return yield* HttpServerResponse.json(yield* people.lookAtInvite(input.value), {
+        const session = Option.filter(
+          yield* auth.authenticateHttpRequest(request).pipe(Effect.option),
+          ({ scopes }) => isChatOnly([...scopes]),
+        );
+        const seen = yield* people.lookAtInvite(input.value, Option.getOrUndefined(session));
+        return yield* HttpServerResponse.json(seen, {
           headers: { "cache-control": "no-store" },
         });
       }).pipe(Effect.catch(refusedOrFailed)),
     );
     const checkAcceptRate = makeIpRateLimiter();
+    const answerJoin = yield* makeJoinAnswers(yield* Effect.scope);
     const rateLimitAccept = Effect.fn("AvalonPeopleHttp.rateLimitAccept")(function* (
       request: HttpServerRequest.HttpServerRequest,
     ) {
@@ -195,7 +204,10 @@ export const layer = Layer.effectDiscard(
         !client.userAgent || /(?:^okhttp\/|\bCFNetwork\/)/i.test(client.userAgent)
           ? "mobile"
           : client.deviceType;
-      const result = yield* people.accept({ ...parsed.value, deviceType });
+      const result = yield* answerJoin(
+        parsed.value,
+        people.accept({ ...parsed.value, deviceType }),
+      ).pipe(Effect.provideContext(avalon.services.value));
       return yield* HttpServerResponse.json(result, { headers: { "cache-control": "no-store" } });
     }).pipe(Effect.catch(refusedOrFailed));
     // A phone app from before the rename asks at the old address and refuses to follow a redirect.
@@ -238,7 +250,28 @@ export const layer = Layer.effectDiscard(
         return yield* Effect.gen(function* () {
           // A browser says what it is through its user agent, not the request body.
           const deviceType = client.deviceType;
-          const result = yield* (yield* People.make).accept({ ...parsed.value, deviceType });
+          const people = yield* People.make;
+          const result = yield* answerJoin(
+            parsed.value,
+            people.accept({ ...parsed.value, deviceType }),
+          );
+          // The cookie this replaces was the last hold on the previous person's session. A repeated
+          // join can already carry the cookie it is given again: that session stays.
+          if (
+            session.value.authenticated &&
+            session.value.sessionId !== undefined &&
+            session.value.sessionId !== result.sessionId
+          )
+            yield* signOutOwnSession(auth, session.value.sessionId).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning(
+                  "Avalon Flow couldn't sign out the person a browser switched from",
+                  {
+                    cause,
+                  },
+                ),
+              ),
+            );
           return yield* HttpServerResponse.empty({
             status: 204,
             headers: { "cache-control": "no-store" },

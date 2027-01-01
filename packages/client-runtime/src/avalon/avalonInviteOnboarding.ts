@@ -7,6 +7,8 @@ import { resolveAvalonInviteTarget } from "@t3tools/shared/avalonJoinLink";
 import { msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Hex from "effect/encoding/Hex";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -22,9 +24,12 @@ import { executeEnvironmentHttpRequest, type RemoteEnvironmentRequestError } fro
 export const AVALON_JOIN_LINK_SPENT =
   "This link has already been used or has expired. Ask your team for a new one.";
 
+const linkRefused = (error: RemoteEnvironmentRequestError) =>
+  error._tag === "RemoteEnvironmentAuthUndeclaredStatusError" && error.status === 400;
+
 /** The host answers 400 for a used, expired or revoked invite alike, so one sentence covers them. */
 export function mapAvalonInviteError(error: RemoteEnvironmentRequestError): ConnectionAttemptError {
-  if (error._tag === "RemoteEnvironmentAuthUndeclaredStatusError" && error.status === 400) {
+  if (linkRefused(error)) {
     return new ConnectionBlockedError({
       reason: "authentication",
       detail: AVALON_JOIN_LINK_SPENT,
@@ -54,6 +59,19 @@ let inviteFetch: typeof globalThis.fetch | undefined;
 export const sendInvitesWith = (fetchFn: typeof globalThis.fetch) => {
   inviteFetch = fetchFn;
 };
+
+// What proves a repeated join comes from the device that asked first: the host gives that device its
+// first answer again if it never arrived. Kept per host and link, so no other host is ever sent it.
+const attempts = new Map<string, string>();
+const attemptKey = (requestUrl: string, secret: string) => `${requestUrl}\0${secret}`;
+const attemptFor = Effect.fn("avalon.joinAttempt")(function* (key: string) {
+  const known = attempts.get(key);
+  if (known !== undefined) return known;
+  const random = yield* SecureRandom.SecureRandom;
+  const attempt = Hex.encode(yield* random.randomBytes(32));
+  attempts.set(key, attempt);
+  return attempt;
+});
 
 /** A teammate's invite link, redeemed for a chat-only session instead of a device code. */
 export const readTarget = (pairingUrl: string | undefined) =>
@@ -85,6 +103,8 @@ function inviteTarget(pairingUrl: string | undefined) {
           ...translatableDetail(msg("The pairing details are invalid.")),
         });
       }
+      const key = attemptKey(requestUrl, target.credential);
+      const attempt = yield* attemptFor(key);
       const { accessToken } = yield* executeEnvironmentHttpRequest(
         requestUrl,
         10_000,
@@ -92,6 +112,7 @@ function inviteTarget(pairingUrl: string | undefined) {
           HttpClientRequest.bodyJsonUnsafe({
             secret: target.credential,
             ...(label ? { label: label.slice(0, 80) } : {}),
+            attempt,
           }),
           (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk).execute,
           Effect.flatMap(HttpClientResponse.schemaBodyJson(AvalonInviteAcceptResult)),
@@ -101,13 +122,29 @@ function inviteTarget(pairingUrl: string | undefined) {
             ? (request) => request
             : Effect.provideService(FetchHttpClient.Fetch, inviteFetch),
         ),
-      ).pipe(Effect.mapError(mapAvalonInviteError));
+      ).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (linkRefused(error)) attempts.delete(key);
+          }),
+        ),
+        Effect.mapError(mapAvalonInviteError),
+      );
+      attempts.delete(key);
       return new BearerConnectionRegistration({
         ...route,
         credential: new BearerConnectionCredential({ token: accessToken }),
       });
     }),
   };
+}
+
+/** This device pressed Join on the link and never heard back, so a used link may be its own doing. */
+export function avalonJoinUnanswered(link: string) {
+  const target = resolveAvalonInviteTarget(link);
+  if (target === null) return false;
+  const requestUrl = environmentEndpointUrl(target.httpBaseUrl, AVALON_INVITE_ACCEPT_ROUTE);
+  return attempts.has(attemptKey(requestUrl, target.credential));
 }
 
 type AvalonInviteTarget = NonNullable<ReturnType<typeof inviteTarget>>;

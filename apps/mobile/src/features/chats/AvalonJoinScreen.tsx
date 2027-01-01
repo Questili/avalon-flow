@@ -27,7 +27,10 @@ import {
   lookAtAvalonInvite,
   type AvalonInviteSeen,
 } from "@t3tools/client-runtime/avalon/avalonInviteLook";
-import { AVALON_JOIN_LINK_SPENT } from "@t3tools/client-runtime/avalon/avalonInviteOnboarding";
+import {
+  AVALON_JOIN_LINK_SPENT,
+  avalonJoinUnanswered,
+} from "@t3tools/client-runtime/avalon/avalonInviteOnboarding";
 import { useCameraPermissions } from "expo-camera";
 import { fetch as expoFetch } from "expo/fetch";
 import { useGT, useMessages } from "gt-react-native";
@@ -463,8 +466,10 @@ function AvalonInvite(props: {
       expoFetch(String(url), init as Parameters<typeof expoFetch>[1]),
     ).then((found) => {
       if (!current) return;
-      if (found._tag === "spent") onSpent();
-      else setSeen(found);
+      if (found._tag !== "spent") setSeen(found);
+      // Join can still finish what this phone started; the host refuses it if it can't.
+      else if (avalonJoinUnanswered(link)) setSeen({ _tag: "unknown" });
+      else onSpent();
     });
     return () => {
       current = false;
