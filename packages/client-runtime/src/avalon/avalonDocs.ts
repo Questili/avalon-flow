@@ -73,6 +73,7 @@ export const AVALON_DOCS = {
   historyFailed: "Couldn't load the history",
   restoreOffline: "You're offline. Restore it when the connection is back.",
   restored: (version: number) => `Restored. This is now version ${version}, and nothing was lost.`,
+  versionGone: "That version isn't there any more.",
   restoreDetail: (version: number | undefined) =>
     `The doc will read as it did at version ${version ?? ""}. Nothing is lost: the restore is saved as a new version, and you can undo it.`,
   noText: "This doc has no text yet.",
@@ -749,7 +750,7 @@ export function avalonDocRestoreOutcome(
     return {
       _tag: "refused",
       moved: true,
-      text: "An agent changed this doc while you were reading. Look at the latest version, then restore again if you still want to.",
+      text: "This doc changed while you were reading. Look at the latest version, then restore again if you still want to.",
     };
   if (avalonWorkRefused(error))
     return {
@@ -758,7 +759,7 @@ export function avalonDocRestoreOutcome(
       text: "Only the person who runs this workspace can restore a version.",
     };
   if (isAvalonChatError(error) && error.reason === "not_found")
-    return { _tag: "refused", moved: false, text: "That version isn't there any more." };
+    return { _tag: "refused", moved: false, text: AVALON_DOCS.versionGone };
   // A playbook version whose settings no longer hold says why in words meant for people.
   if (
     isAvalonChatError(error) &&
@@ -768,6 +769,17 @@ export function avalonDocRestoreOutcome(
     return { _tag: "refused", moved: false, text: error.message };
   return { _tag: "refused", moved: false, text: avalonFailureText(error, "Couldn't restore it.") };
 }
+
+/**
+ * What Undo brings back after a restore: the version that was latest before it, over the one the
+ * restore made (the next number, since a restore only ever adds one). Null before the page has read
+ * that version and once the doc has moved past it, so Undo never covers a later change.
+ */
+export const avalonDocRestoreUndo = (
+  before: number | null,
+  latest: number,
+): { readonly version: number; readonly latest: number } | null =>
+  before !== null && latest === before + 1 ? { version: before, latest } : null;
 
 // Changing a section by hand
 
@@ -850,6 +862,53 @@ export function avalonDocEditOutcome(
     text: avalonFailureText(error, AVALON_DOCS.editFailed, { gone: AVALON_DOCS.gone.title }),
   };
 }
+
+/**
+ * Saves one opened section, however often Save is pressed. When an answer is lost the host may have
+ * written that text, which makes the next save, with more typed, look like someone else's change. So
+ * a refused save asks again with the texts already sent: the host answers one it wrote with the
+ * version it made, and the save then goes against the section as this person left it.
+ */
+export function createAvalonDocEditSaver(
+  orgId: AvalonOrgId,
+  opened: AvalonDocEditOpened,
+  clientRequestId: string,
+) {
+  let base = opened;
+  /** Newest first. */
+  let unanswered: ReadonlyArray<AvalonDocEditSectionInput> = [];
+  return async (
+    text: string,
+    send: (
+      input: AvalonDocEditSectionInput,
+    ) => Promise<AtomCommandResult<AvalonDocDetail, unknown>>,
+  ): Promise<AvalonDocEditOutcome> => {
+    const attempt = async () => {
+      const input = avalonDocEditInput(orgId, base, text, clientRequestId);
+      const outcome = avalonDocEditOutcome(await send(input));
+      if (outcome._tag === "refused" && !outcome.moved) unanswered = [input, ...unanswered];
+      return outcome;
+    };
+    const outcome = await attempt();
+    if (outcome._tag === "saved" || !outcome.moved) return outcome;
+    for (const sent of unanswered) {
+      const earlier = avalonDocEditOutcome(await send(sent));
+      if (earlier._tag === "refused") {
+        // Still unheard: keep it, so the next press asks again instead of blaming someone.
+        if (!earlier.moved) return earlier;
+        continue;
+      }
+      const mine = avalonDocEditOpen(earlier.doc, opened.section);
+      if (mine === null) return outcome;
+      base = mine;
+      unanswered = [];
+      return attempt();
+    }
+    return outcome;
+  };
+}
+
+export type AvalonDocEditSaver = ReturnType<typeof createAvalonDocEditSaver>;
 
 // Pointing at a part
 

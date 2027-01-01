@@ -27,15 +27,15 @@ import {
   avalonDocCanRestore,
   avalonDocCopyText,
   avalonDocDeletedLine,
-  avalonDocEditInput,
+  createAvalonDocEditSaver,
   avalonDocEditOpen,
-  avalonDocEditOutcome,
   type AvalonDocEditOpened,
   avalonDocDiffSummary,
   avalonDocIsGeneratedFile,
   avalonDocSameWords,
   avalonDocPdfInput,
   avalonDocRestoreOutcome,
+  avalonDocRestoreUndo,
   avalonDocVersionView,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import {
@@ -212,7 +212,8 @@ export function AvalonDocPage(
   const [deleting, setDeleting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   /** The version that was latest before a restore, which restoring again undoes. */
-  const [undo, setUndo] = useState<number | null>(null);
+  const [before, setBefore] = useState<number | null>(null);
+  const undo = doc === null ? null : avalonDocRestoreUndo(before, doc.latest.version);
   // Taken when the editor opens; the doc may refresh underneath without touching the draft.
   const [editing, setEditing] = useState<AvalonDocEditOpened | null>(null);
   const nowMs = useNowMinuteMs();
@@ -253,7 +254,7 @@ export function AvalonDocPage(
       if (outcome.moved) refresh();
       return;
     }
-    setUndo(undoing ? null : target.latest);
+    setBefore(undoing ? null : target.latest);
     refresh();
     onGo({ doc: key });
   };
@@ -423,21 +424,21 @@ export function AvalonDocPage(
               </AlertAction>
             </Alert>
           )}
-          {undo === null || doc === null ? null : (
+          {undo === null ? null : (
             <Alert variant="success">
-              <AlertDescription>{AVALON_DOCS.restored(doc.latest.version)}</AlertDescription>
+              <AlertDescription>{AVALON_DOCS.restored(undo.latest)}</AlertDescription>
               <AlertAction>
-                {doc.latest.hasPrevious === false ? null : (
+                {doc?.latest.hasPrevious === false ? null : (
                   <Button
                     size="xs"
                     variant="outline"
                     disabled={busy}
-                    onClick={() => void run({ version: undo, latest: doc.latest.version }, true)}
+                    onClick={() => void run(undo, true)}
                   >
                     Undo
                   </Button>
                 )}
-                <Button size="xs" variant="ghost" onClick={() => setUndo(null)}>
+                <Button size="xs" variant="ghost" onClick={() => setBefore(null)}>
                   Dismiss
                 </Button>
               </AlertAction>
@@ -731,6 +732,15 @@ function AvalonDocChanges(
         <Skeleton className="h-40 w-full" />
       </div>
     );
+  if (state._tag === "refused")
+    return (
+      <AvalonWorkNotice
+        title={m(AVALON_DOCS.unavailable.title)}
+        detail={m(AVALON_DOCS.unavailable.detail)}
+      />
+    );
+  if (state._tag === "gone")
+    return <AvalonWorkNotice title={AVALON_DOCS.changesFailed} detail={AVALON_DOCS.versionGone} />;
   if (state._tag !== "ready")
     return (
       <AvalonWorkNotice
@@ -990,7 +1000,7 @@ function AvalonDocSectionEditor(
   const { environmentId, orgId, opened } = props;
   const send = useAtomCommand(avalonClient.docEditSection, { reportFailure: false });
   const [text, setText] = useState(opened.was);
-  const [requestId] = useState(randomUUID);
+  const [saver] = useState(() => createAvalonDocEditSaver(orgId, opened, randomUUID()));
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const changed = text !== opened.was;
@@ -998,10 +1008,9 @@ function AvalonDocSectionEditor(
   const save = async () => {
     if (busy || !changed) return;
     if (!avalonHostConnected(environmentId)) return setProblem(AVALON_DOCS.editOffline);
-    const input = avalonDocEditInput(orgId, opened, text, requestId);
     setBusy(true);
     setProblem(null);
-    const outcome = avalonDocEditOutcome(await send({ environmentId, input }));
+    const outcome = await saver(text, (input) => send({ environmentId, input }));
     setBusy(false);
     if (outcome._tag === "refused") return setProblem(outcome.text);
     props.onSaved(outcome.doc.version.version);

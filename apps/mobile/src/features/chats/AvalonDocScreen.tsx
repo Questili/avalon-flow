@@ -37,6 +37,7 @@ import {
   avalonDocCanRestore,
   avalonDocIsGeneratedFile,
   avalonDocRestoreOutcome,
+  avalonDocRestoreUndo,
   avalonDocSections,
   avalonPendingRefAtom,
   avalonPendingRefKey,
@@ -240,10 +241,24 @@ function AvalonDocStates(props: DocTarget) {
   const navigation = useNavigation();
   const { state, refresh } = useAvalonDoc(props, props.docKey, props.version, props.card ?? null);
   const { retry, reconnecting } = useAvalonRetry(props.environmentId);
+  // Held here, above every state: what is being typed outlives the doc being closed to its writer.
+  const edit = useAvalonDocEdit(props, refresh);
+  const guarded = edit.dirty || edit.busy;
+  useAvalonPreventRemove(guarded, ({ data }) =>
+    edit.guardLeave(() => navigation.dispatch(data.action)),
+  );
   if (state._tag === "ready")
-    return <AvalonDocBody {...props} doc={state.value} stale={state.stale} onRefresh={refresh} />;
+    return (
+      <AvalonDocBody
+        {...props}
+        doc={state.value}
+        stale={state.stale}
+        edit={edit}
+        onRefresh={refresh}
+      />
+    );
   return (
-    <AvalonWorkFrame title="Doc" onBack={() => navigation.goBack()}>
+    <AvalonWorkFrame title="Doc" onBack={() => navigation.goBack()} guardBack={guarded} form>
       {state._tag === "loading" ? (
         <AvalonLoading
           label="Loading doc"
@@ -275,6 +290,7 @@ function AvalonDocStates(props: DocTarget) {
           }
         />
       )}
+      <AvalonDocSectionEditor edit={edit} />
     </AvalonWorkFrame>
   );
 }
@@ -375,10 +391,51 @@ function useAvalonDocEdit(target: AvalonWorkTarget, onSaved: () => void) {
   };
 }
 
+type AvalonDocEdit = ReturnType<typeof useAvalonDocEdit>;
+
+/** The open section's text with Save and Cancel; nothing while no section is open. */
+function AvalonDocSectionEditor({ edit }: { readonly edit: AvalonDocEdit }) {
+  if (edit.editing === null) return null;
+  return (
+    <View className="mb-3 gap-2">
+      <TextInput
+        accessibilityLabel={AVALON_DOCS.editing(edit.editing.opened.title)}
+        value={edit.editing.text}
+        editable={!edit.busy}
+        multiline
+        autoFocus
+        onChangeText={edit.type}
+        textAlignVertical="top"
+        placeholderTextColorClassName="accent-placeholder"
+        className="min-h-32 rounded-lg border border-border px-3 py-2 font-sans text-base text-foreground"
+      />
+      {edit.problem === null ? null : <Notice tone="danger" message={edit.problem} />}
+      <View className="flex-row gap-2">
+        <Button
+          tone="primary"
+          size="compact"
+          label={edit.busy ? AVALON_DOCS.saving : AVALON_DOCS.save}
+          loading={edit.busy}
+          disabled={edit.busy || edit.editing.text === edit.editing.opened.was}
+          onPress={() => void edit.save()}
+        />
+        <Button
+          tone="secondary"
+          size="compact"
+          label={AVALON_DOCS.cancel}
+          disabled={edit.busy}
+          onPress={edit.cancel}
+        />
+      </View>
+    </View>
+  );
+}
+
 function AvalonDocBody(
   props: DocTarget & {
     readonly doc: AvalonDocDetail;
     readonly stale: boolean;
+    readonly edit: AvalonDocEdit;
     readonly onRefresh: () => void;
   },
 ) {
@@ -409,11 +466,7 @@ function AvalonDocBody(
   const styles = useMarkdownPreviewStyles();
   const openLink = useOpenPullRequest();
   const restore = useAvalonDocRestore(target, doc.key, doc);
-  const edit = useAvalonDocEdit(target, props.onRefresh);
-  const sectionChanged = edit.dirty;
-  useAvalonPreventRemove(sectionChanged || edit.busy, ({ data }) =>
-    edit.guardLeave(() => navigation.dispatch(data.action)),
-  );
+  const { edit } = props;
   const canRender = useAtomValue(avalonClient.docRender.permissionAtom(environmentId));
   const render = useAtomCommand(avalonClient.docRender, { reportFailure: false });
   const [making, setMaking] = useState(false);
@@ -427,7 +480,7 @@ function AvalonDocBody(
   const [copied, setCopied] = useState<string | null>(null);
   const [preview, setPreview] = useState<FilePreviewSource | null>(null);
   const resolveImageSource = useAvalonDocImageSource(environmentId);
-  const undo = props.undo !== null && props.undo < doc.latest.version ? props.undo : null;
+  const undo = avalonDocRestoreUndo(props.undo, doc.latest.version);
 
   const sections = avalonDocSections(doc.body, doc.outline);
   // By hand only where the sections are cut as the host cuts them.
@@ -670,40 +723,7 @@ function AvalonDocBody(
     },
   ];
 
-  const editor =
-    edit.editing === null ? null : (
-      <View className="mb-3 gap-2">
-        <TextInput
-          accessibilityLabel={AVALON_DOCS.editing(edit.editing.opened.title)}
-          value={edit.editing.text}
-          editable={!edit.busy}
-          multiline
-          autoFocus
-          onChangeText={edit.type}
-          textAlignVertical="top"
-          placeholderTextColorClassName="accent-placeholder"
-          className="min-h-32 rounded-lg border border-border px-3 py-2 font-sans text-base text-foreground"
-        />
-        {edit.problem === null ? null : <Notice tone="danger" message={edit.problem} />}
-        <View className="flex-row gap-2">
-          <Button
-            tone="primary"
-            size="compact"
-            label={edit.busy ? AVALON_DOCS.saving : AVALON_DOCS.save}
-            loading={edit.busy}
-            disabled={edit.busy || edit.editing.text === edit.editing.opened.was}
-            onPress={() => void edit.save()}
-          />
-          <Button
-            tone="secondary"
-            size="compact"
-            label={AVALON_DOCS.cancel}
-            disabled={edit.busy}
-            onPress={edit.cancel}
-          />
-        </View>
-      </View>
-    );
+  const editor = <AvalonDocSectionEditor edit={edit} />;
   // A draft whose section no longer reads as opened is kept, above the doc.
   const editorAside =
     edit.editing !== null &&
@@ -754,7 +774,7 @@ function AvalonDocBody(
       <AppBar
         title={doc.title}
         onBack={() => navigation.goBack()}
-        guardBack={sectionChanged || edit.busy}
+        guardBack={edit.dirty || edit.busy}
         refresh={{ accessibilityLabel: "Refresh", onPress: props.onRefresh }}
         {...(actions.length === 0 ? {} : { actions })}
         menus={menus}
@@ -925,7 +945,7 @@ function AvalonDocBody(
             {copied === null ? null : <Notice message={copied} onDismiss={() => setCopied(null)} />}
             {undo === null ? null : (
               <Notice
-                message={AVALON_DOCS.restored(doc.latest.version)}
+                message={AVALON_DOCS.restored(undo.latest)}
                 action={
                   doc.latest.hasPrevious === false
                     ? undefined
@@ -934,9 +954,9 @@ function AvalonDocBody(
                         pending: restore.busy,
                         onPress: () =>
                           edit.guardLeave(() => {
-                            void restore.run(undo, doc.latest.version).then((restored) => {
-                              if (restored === null) return;
-                              navigation.setParams({ undo: undefined });
+                            void restore.run(undo.version, undo.latest).then((restored) => {
+                              if (restored !== null) navigation.setParams({ undo: undefined });
+                              // Refused, the doc has moved on: read it, and Undo goes with it.
                               props.onRefresh();
                             });
                           }),

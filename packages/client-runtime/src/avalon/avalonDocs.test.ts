@@ -9,6 +9,8 @@ import {
   AvalonPersonId,
 } from "@t3tools/contracts/avalonChat";
 import type {
+  AvalonDocDetail,
+  AvalonDocEditSectionInput,
   AvalonDocSection,
   AvalonDocVersion,
   AvalonSearchResult,
@@ -42,6 +44,8 @@ import {
   avalonDocPrivacy,
   avalonDocReaders,
   avalonDocRestoreOutcome,
+  avalonDocRestoreUndo,
+  createAvalonDocEditSaver,
   avalonDocSameWords,
   avalonDocSections,
   avalonDocState,
@@ -663,6 +667,76 @@ describe("avalonDocEditOutcome", () => {
   });
 });
 
+describe("createAvalonDocEditSaver", () => {
+  const orgId = AvalonOrgId.make("org");
+  /** A host as `Docs.editSectionByHand` answers: a request seen before by its version, a moved section refused. */
+  const host = (first: string) => {
+    const versions = [first];
+    const made = new Map<string, number>();
+    const at = (version: number) => ({
+      key: AvalonRecordKey.make("D-3"),
+      body: `${versions[version - 1]}\n`,
+      outline: [
+        { id: "pricing", title: "Pricing", level: 2, chars: 20, hash: versions[version - 1]! },
+      ],
+      version: { version },
+    });
+    return {
+      versions,
+      read: () => at(versions.length),
+      send: async (input: AvalonDocEditSectionInput, lost = false) => {
+        const asked = JSON.stringify(input);
+        const again = made.get(asked);
+        const result =
+          again === undefined && input.hash !== versions.at(-1)
+            ? AsyncResult.failure(
+                Cause.fail(new AvalonChatError({ reason: "conflict", message: "moved" })),
+              )
+            : AsyncResult.success(at(again ?? versions.push(input.text)));
+        if (again === undefined && AsyncResult.isSuccess(result)) made.set(asked, versions.length);
+        return (
+          lost ? AsyncResult.failure(Cause.fail(new Error("no answer"))) : result
+        ) as AtomCommandResult<AvalonDocDetail, unknown>;
+      },
+    };
+  };
+  const opening = (on: ReturnType<typeof host>) =>
+    createAvalonDocEditSaver(orgId, avalonDocEditOpen(on.read(), "pricing")!, "r-1");
+
+  it("saves on top of its own save whose answer was lost, and blames nobody", async () => {
+    const on = host("## Pricing\n\n10");
+    const save = opening(on);
+    expect(await save("## Pricing\n\n11", (input) => on.send(input, true))).toMatchObject({
+      _tag: "refused",
+      moved: false,
+    });
+    expect(await save("## Pricing\n\n11, from May", on.send)).toMatchObject({ _tag: "saved" });
+    expect(on.versions).toEqual([
+      "## Pricing\n\n10",
+      "## Pricing\n\n11",
+      "## Pricing\n\n11, from May",
+    ]);
+  });
+
+  it("still refuses over somebody else's change, made instead of the lost save or after it", async () => {
+    const never = host("## Pricing\n\n10");
+    const first = opening(never);
+    await first("## Pricing\n\n11", async () =>
+      AsyncResult.failure(Cause.fail(new Error("never arrived"))),
+    );
+    never.versions.push("## Pricing\n\n20");
+    expect(await first("## Pricing\n\n11, from May", never.send)).toMatchObject({ moved: true });
+    expect(never.versions.at(-1)).toBe("## Pricing\n\n20");
+
+    const after = host("## Pricing\n\n10");
+    const second = opening(after);
+    await second("## Pricing\n\n11", (input) => after.send(input, true));
+    after.versions.push("## Pricing\n\n20");
+    expect(await second("## Pricing\n\n11, from May", after.send)).toMatchObject({ moved: true });
+    expect(after.versions.at(-1)).toBe("## Pricing\n\n20");
+  });
+});
+
 describe("avalonDocState", () => {
   it("reads the reader's own draft an owner kept to owners only as private now, any other as gone", () => {
     const missing = (patch: { readonly privateNow?: { readonly by: string } }) =>
@@ -673,6 +747,16 @@ describe("avalonDocState", () => {
       );
     expect(missing({ privateNow: { by: "Rhea" } })).toEqual({ _tag: "private", by: "Rhea" });
     expect(missing({})).toEqual({ _tag: "gone" });
+  });
+});
+
+describe("avalonDocRestoreUndo", () => {
+  it("goes over the version the restore made, and is gone once the doc has moved on", () => {
+    // Version 2 was latest when version 1 came back as version 3.
+    expect(avalonDocRestoreUndo(2, 2)).toBeNull();
+    expect(avalonDocRestoreUndo(2, 3)).toEqual({ version: 2, latest: 3 });
+    expect(avalonDocRestoreUndo(2, 4)).toBeNull();
+    expect(avalonDocRestoreUndo(null, 3)).toBeNull();
   });
 });
 
