@@ -5,12 +5,14 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/syncCopy";
 import { useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
-import { Linking, Pressable, View } from "react-native";
+import { View } from "react-native";
 
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { IconButton } from "../../../components/ui/IconButton";
 import { useNowMinuteMs } from "../../../lib/clock";
+import { tryOpenWebLink } from "../../../lib/openExternalUrl";
 import type { AvalonBarAct } from "../components/avalonMenus";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { useAvalonSources } from "./engineSyncHooks";
@@ -41,7 +43,7 @@ export function useEngineSource(
               ? m(COPY.open(link?.name ?? ""))
               : m(COPY.openRecord(link?.name ?? own[0]?.label ?? "")),
           icon: "safari",
-          onPress: () => void Linking.openURL(url),
+          onPress: () => void tryOpenWebLink(url),
         };
   const fixed = at === undefined ? undefined : own.find((one) => one.state !== "ended");
   if (lines.length === 0) return { line: null, open };
@@ -66,24 +68,20 @@ export function useEngineSource(
                 {line.text}
               </Text>
               {record !== undefined || !line.canRead ? null : isReading ? (
-                <View className="h-8 w-8 items-center justify-center">
+                <View className="h-9 w-12 items-center justify-center">
                   <AppActivityIndicator size="small" />
                 </View>
               ) : (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={m(COPY.readNow)}
-                  disabled={!online}
-                  hitSlop={8}
-                  className="h-8 w-8 items-center justify-center rounded-full active:opacity-60"
-                  onPress={() => void readNow(line.syncId)}
-                >
-                  <SymbolView
-                    name="arrow.clockwise"
-                    size={14}
+                <View className="-my-1.5">
+                  <IconButton
+                    icon="arrow.clockwise"
+                    iconScale={0.75}
                     tintColorClassName="accent-icon-muted"
+                    accessibilityLabel={m(COPY.readNow)}
+                    disabled={!online}
+                    onPress={() => void readNow(line.syncId)}
                   />
-                </Pressable>
+                </View>
               )}
             </View>
           );
