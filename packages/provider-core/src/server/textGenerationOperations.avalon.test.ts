@@ -6,6 +6,9 @@ import { decodeJsonReply, fromRunner } from "./textGenerationOperations.ts";
 
 it.effect.each([
   ["valid JSON", '{"kind":"other"}', true],
+  ["one code block and nothing else", '```json\n{"kind":"other"}\n```\n', true],
+  ["prose around a code block", 'Answer:\n```json\n{"kind":"other"}\n```', false],
+  ["two code blocks", '```\n{"kind":"other"}\n```\n```\n{"kind":"other"}\n```', false],
   ["malformed JSON", "not JSON", false],
   ["prose around JSON", 'Answer: {"kind":"other"}', false],
   ["wrong shape", '{"kind":"unexpected"}', false],

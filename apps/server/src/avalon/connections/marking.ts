@@ -667,9 +667,15 @@ export const classifyConnectionTools = Effect.fn("AvalonConnectionMarking.classi
         criteria: tpl.criteria,
       })),
     );
-    const response = yield* model.value
-      .decide({ state: { tools: stripped }, questions })
-      .pipe(Effect.option);
+    const response = yield* model.value.decide({ state: { tools: stripped }, questions }).pipe(
+      Effect.tapError(({ reason }) =>
+        Effect.logWarning("Avalon couldn't judge a connection's tools", {
+          reason,
+          tools: input.tools.length,
+        }),
+      ),
+      Effect.option,
+    );
     if (Option.isNone(response)) {
       for (const { tool, digest } of input.tools) out.set(tool.name, fallbackMarks(digest));
       return out;
