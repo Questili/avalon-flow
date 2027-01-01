@@ -124,7 +124,8 @@ export function AvalonRecoverScreen({
     setBusy(false);
     if (link.result.signIn === "invite") return;
     // A null error means the pairing already said why in its own dialog.
-    if (!outcome.ok) return setProblem(outcome.error);
+    if (!outcome.ok)
+      return setProblem(outcome.problem === undefined ? outcome.error : m(outcome.problem));
     leave();
     const { entries } = appAtomRegistry.get(environmentCatalog.catalogValueAtom);
     const recoveredEnvironmentId = findAvalonRecoveredEnvironmentId({

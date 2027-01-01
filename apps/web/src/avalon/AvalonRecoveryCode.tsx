@@ -261,7 +261,7 @@ function AvalonRecoveryCodeDialog(
           </p>
           {page === null ? null : (
             <p className="mt-2 text-center text-sm break-words text-muted-foreground">
-              {m(AVALON_RECOVERY_COPY.useAt(page))}
+              {m(AVALON_RECOVERY_COPY.whereToUse(page))}
             </p>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
@@ -342,9 +342,15 @@ export function AvalonRecoveryRedeem(props: { readonly onBack: () => void }) {
       return window.location.replace("/");
     }
     setBusy(false);
-    const ranOut = isCredentialRejected(paired.error);
+    const ranOut = paired.refused === true && isCredentialRejected(paired.error);
     if (ranOut) setAccepted(null);
-    setProblem(m(ranOut ? AVALON_RECOVERY_COPY.pairExpired : AVALON_RECOVERY_COPY.unreachable));
+    setProblem(
+      m(
+        ranOut
+          ? AVALON_RECOVERY_COPY.pairExpired
+          : (paired.problem ?? AVALON_RECOVERY_COPY.unreachable),
+      ),
+    );
   };
   return (
     <StandalonePage>

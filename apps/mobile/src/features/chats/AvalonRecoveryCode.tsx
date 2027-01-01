@@ -206,7 +206,7 @@ function AvalonRecoveryCodeRows(props: Target) {
               textRole="footnote"
               className="px-4 pb-3 text-center text-foreground-muted"
             >
-              {m(AVALON_RECOVERY_COPY.useAt(page))}
+              {m(AVALON_RECOVERY_COPY.whereToUse(page))}
             </Text>
           )}
         </ListSection>

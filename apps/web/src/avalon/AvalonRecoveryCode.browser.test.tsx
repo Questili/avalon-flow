@@ -18,7 +18,13 @@ const CODE = "INVENTED-RECOVERY-CODE-1234";
  * The host as the sign-in page reaches it: the redeem route answers, and the pairing exchange is
  * held open (the real handler reloads the page once it succeeds) and reports what it was sent.
  */
-function teamHost(options: { readonly exchangeLost?: boolean } = {}) {
+function teamHost(
+  options: {
+    readonly exchangeLost?: boolean;
+    /** What it answers each time the code is asked about again. */
+    readonly again?: number;
+  } = {},
+) {
   const attempts: string[] = [];
   const redeemed: string[] = [];
   const others: string[] = [];
@@ -31,6 +37,8 @@ function teamHost(options: { readonly exchangeLost?: boolean } = {}) {
       const asked = JSON.parse(body) as { code: string; attempt: string };
       if (asked.code !== CODE) return new Response(null, { status: 400 });
       attempts.push(asked.attempt);
+      if (options.again !== undefined && attempts.length > 1)
+        return new Response(null, { status: options.again });
       return Response.json({
         signIn: "pair",
         credential:
@@ -218,8 +226,40 @@ describe("the recovery entry on a host's own sign-in page", () => {
     }
   });
 
+  it("stays on the accepted code while the host can't say whether the sign-in is over", async () => {
+    using _host = teamHost({ again: 429 });
+    __setPrimaryHttpRunnerForTests(() =>
+      Promise.reject(
+        new EnvironmentAuthInvalidError({
+          code: "auth_invalid",
+          reason: "invalid_credential",
+          traceId: "trace-slowed",
+        }),
+      ),
+    );
+    try {
+      await using screen = await render(
+        <AvalonRecoveryEntry>
+          <p>Invented pairing form</p>
+        </AvalonRecoveryEntry>,
+      );
+      await screen.getByRole("button", { name: "Use a recovery code" }).click();
+      await userEvent.fill(screen.getByLabelText("Recovery code"), CODE);
+      await screen.getByRole("button", { name: "Sign in" }).click();
+      await screen.getByRole("button", { name: "Continue" }).click();
+      await expect
+        .element(screen.getByText("Too many tries. Wait a moment and try again."))
+        .toBeVisible();
+      await expect.element(screen.getByText(/Code accepted/)).toBeVisible();
+      await expect.element(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    } finally {
+      __setPrimaryHttpRunnerForTests();
+    }
+  });
+
   it("returns to the code entry with a translated expiry message when the pairing credential ran out", async () => {
-    using _host = teamHost();
+    // The host has nothing more for the code either.
+    using _host = teamHost({ again: 400 });
     __setPrimaryHttpRunnerForTests(() =>
       Promise.reject(
         new EnvironmentAuthInvalidError({

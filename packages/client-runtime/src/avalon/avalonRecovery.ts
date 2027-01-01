@@ -24,7 +24,7 @@ export const AVALON_RECOVERY_COPY = {
   shownDetail: msg(
     "Keep it somewhere safe, off this device. It signs you in if you lose your devices. You'll see it only now.",
   ),
-  useAt: (address: string) => msg`Use it at ${{ address }}`,
+  whereToUse: (address: string) => msg`Use it at ${{ address }}`,
   copy: msg("Copy code and address"),
   copied: msg("Copied"),
   save: msg("Save as file"),
@@ -43,6 +43,7 @@ export const AVALON_RECOVERY_COPY = {
   // oxlint-disable-next-line t3code/avalon-failure-words -- the public address slows one address's tries; waiting lifts it
   locked: msg("Too many tries. Wait a moment and try again."),
   unreachable: msg(
+    // oxlint-disable-next-line t3code/avalon-failure-words -- shown only when that address gave no usable answer
     "Couldn't reach Avalon Flow at that address. Check your internet connection and try again.",
   ),
   insecure: msg("Use the https:// address of your Avalon Flow."),
@@ -212,16 +213,22 @@ interface Paired<E> {
 /**
  * Pairs with the owner's credential. If that fails, `again` redeems the code once more: the host
  * answers with a new credential only when this one was spent and its answer lost on the way.
+ * `refused`: the host has nothing more for the code. `problem`: why it couldn't be asked, so the
+ * sign-in may still be good.
  */
 export async function pairAvalonRecovery<E>(
   credential: string,
   pair: (credential: string) => Promise<Paired<E>>,
   again: () => Promise<AvalonRecoveryAnswer>,
-): Promise<Paired<E>> {
+): Promise<Paired<E> & { readonly refused?: boolean; readonly problem?: string }> {
   const first = await pair(credential);
   if (first.ok || first.error === null) return first;
   const answer = await again();
-  return answer.ok && answer.result.signIn === "pair" && answer.result.credential !== credential
+  if (!answer.ok)
+    return answer.problem === AVALON_RECOVERY_COPY.wrong
+      ? { ...first, refused: true }
+      : { ...first, problem: answer.problem };
+  return answer.result.signIn === "pair" && answer.result.credential !== credential
     ? pair(answer.result.credential)
     : first;
 }
@@ -239,7 +246,11 @@ export async function continueAvalonRecovery(
     /** Redeems the same code once more. */
     readonly again: () => Promise<AvalonRecoveryAnswer>;
   },
-): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string | null }> {
+): Promise<
+  | { readonly ok: true }
+  /** `problem`, still to be translated, says more than what the pairing said (`error`). */
+  | { readonly ok: false; readonly error: string | null; readonly problem?: string }
+> {
   const { origin, result } = answer;
   if (result.signIn === "invite") {
     steps.join(avalonRecoverySignInLink(origin, result));
@@ -250,5 +261,7 @@ export async function continueAvalonRecovery(
     (credential) => steps.pair(avalonRecoverySignInLink(origin, { signIn: "pair", credential })),
     steps.again,
   );
-  return paired.ok ? { ok: true } : { ok: false, error: paired.error };
+  if (paired.ok) return { ok: true };
+  const { error, problem } = paired;
+  return { ok: false, error, ...(problem === undefined ? {} : { problem }) };
 }

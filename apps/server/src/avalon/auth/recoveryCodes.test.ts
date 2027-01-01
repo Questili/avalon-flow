@@ -312,7 +312,11 @@ describe("recovery codes", () => {
               { deviceType: "mobile" },
               key === undefined ? undefined : { proofKeyThumbprint: key },
             )
-            .pipe(Effect.flatMap(({ access_token }) => sessions.verify(access_token)));
+            .pipe(
+              Effect.flatMap(({ access_token: token }) =>
+                sessions.verify(token).pipe(Effect.map((session) => ({ ...session, token }))),
+              ),
+            );
         const signInsLive = sql<{ n: number }>`SELECT COUNT(*) AS n FROM auth_sessions
         WHERE client_label = 'Recovery code' AND revoked_at IS NULL`.pipe(
           Effect.map(([row]) => row!.n),
@@ -336,8 +340,9 @@ describe("recovery codes", () => {
         assert.isNotNull(second);
         assert.notStrictEqual(second, first);
         assert.strictEqual(yield* signInsLive, 0);
+        assert.isTrue(yield* Effect.isFailure(sessions.verify(unheard.token)));
         assert.isTrue(yield* Effect.isFailure(pair(first!, key)));
-        // Of no use to whoever only saw the phone's requests go by.
+        // The replacement works only with the key that spent the first.
         assert.isTrue(yield* Effect.isFailure(pair(second!)));
         assert.isTrue(yield* Effect.isFailure(pair(second!, "another-phone-key")));
         const held = yield* pair(second!, key);

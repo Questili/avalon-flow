@@ -201,9 +201,19 @@ describe("continueAvalonRecovery", () => {
       "https://team.example/pair#token=pairing-AGAIN",
     ]);
     // The host has nothing more for it: what the pairing said stands.
-    const over = steps([{ ok: false, error: "Used." }], { ok: false, problem: "refused" });
+    const over = steps([{ ok: false, error: "Used." }], {
+      ok: false,
+      problem: AVALON_RECOVERY_COPY.wrong,
+    });
     expect(await continueAvalonRecovery(owner, over)).toEqual({ ok: false, error: "Used." });
     expect(over.paired).toHaveLength(1);
+    // The host couldn't be asked: that is the reason, not that the sign-in was used.
+    const { locked } = AVALON_RECOVERY_COPY;
+    const slowed = steps([{ ok: false, error: "Used." }], { ok: false, problem: locked });
+    expect(await continueAvalonRecovery(owner, slowed)).toMatchObject({
+      ok: false,
+      problem: locked,
+    });
   });
 
   it("sends a teammate's join link to the join screen", async () => {

@@ -370,8 +370,7 @@ export const make = Effect.gen(function* () {
     // device; only the row, since a revoke would keep the device's own key out.
     yield* sql`UPDATE auth_sessions SET revoked_at = ${DateTime.formatIso(DateTime.makeUnsafe(now))}
       WHERE session_id = ${link.sessionId}`;
-    // A phone's goes to the key that spent the first: on a plain http network others saw the code
-    // and the attempt go by, and its session was never any use to them.
+    // The replacement works only with the key that spent the first.
     return yield* ownerSignIn(held.until - now, link.proofKey);
   });
 
