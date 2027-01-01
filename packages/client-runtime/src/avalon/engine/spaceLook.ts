@@ -1104,9 +1104,13 @@ function headOf(page: AvalonEnginePageView, context: AvalonLookContext): AvalonP
   };
 }
 
-/** Figures and charts, then the record's own fields, then ledgers and lists, then what other Spaces link here. */
+/**
+ * Figures and charts, then the record's own fields, then ledgers and lists, then what other Spaces link
+ * here. On a record's page its charts come last: it is opened for what it says itself.
+ */
 function place(block: AvalonBlockLook, record: boolean): number {
-  if (block._tag === "panel") return 0;
+  if (block._tag === "panel")
+    return record && block.lead === null && block.rest.length === 0 ? 5 : 0;
   if (block._tag === "record") return 1;
   if (block.from !== null) return 4;
   return record && block.lead === "entry" ? 2 : 3;
@@ -1329,7 +1333,15 @@ export function spaceLook(page: AvalonEnginePageView, context: AvalonLookContext
     switch (block._tag) {
       case "figures":
       case "bars":
-        return block === figures && panel !== null ? [panel] : [];
+        if (block !== figures || panel === null) return [];
+        return about === undefined ||
+          panel.charts.length === 0 ||
+          (panel.lead === null && panel.rest.length === 0)
+          ? [panel]
+          : [
+              { ...panel, charts: [] },
+              { ...panel, id: `${panel.id}/charts`, lead: null, rest: [], none: [], fresh: null },
+            ];
       case "buttons":
         return [];
       case "record":
