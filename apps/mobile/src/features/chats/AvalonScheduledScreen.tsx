@@ -634,7 +634,7 @@ export function AvalonScheduledItemView(props: {
   const { can } = item;
   const facts: ReadonlyArray<readonly [string, string, string | null]> = [
     [m(AVALON_SCHEDULED.when), avalonScheduledRepeat(item, null, m), null],
-    ...(status?.tone === "paused"
+    ...(status?.tone === "paused" || item.onMail !== undefined
       ? []
       : [[m(AVALON_SCHEDULED.next), when.text, when.full] as const]),
     [m(AVALON_SCHEDULED.setBy), item.owner.name, null],

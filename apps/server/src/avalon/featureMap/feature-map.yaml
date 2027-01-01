@@ -351,8 +351,10 @@ features:
     tools: [avalon_defer, avalon_schedule, avalon_schedule_control, avalon_cancel]
     note: >-
       Teammates set personal reminders and recurring work in their own direct chat with an agent,
-      and the results go there.
+      and the results go there. Asked to, an agent also tells someone of the new mail they describe
+      in their own mailbox.
     proof:
+      - .agents/skills/verify-avalon/scripts/own-mail-asked.sh
       - apps/server/src/avalon/triggers/deferrals.test.ts
       - apps/server/src/avalon/lead/LeadMemory.shared.test.ts
       - .agents/skills/verify-avalon/scripts/teammate-reminder.sh

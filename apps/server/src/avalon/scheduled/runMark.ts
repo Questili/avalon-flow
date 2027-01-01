@@ -31,6 +31,8 @@ export type HandlerRunResult = {
   readonly afterCommit?: unknown;
   readonly settledOnHandoff?: true | "agent" | undefined;
   readonly hold?: true | undefined;
+  /** A look that found nothing, or couldn't look: not a run, so none is listed. */
+  readonly quiet?: true | undefined;
 } & ScheduledRunOutcome;
 
 export type ScheduledRunMark =
@@ -48,8 +50,12 @@ export const markFrom = (result: HandlerRunResult): ScheduledRunMark => {
   if (result.outcome === "posted" || result.settledOnHandoff === true) return { kind: "posted" };
   if (result.outcome === "queued")
     return result.settledOnHandoff === "agent" ? { kind: "handed_off" } : { kind: "omit" };
-  if (result.hold === true) return { kind: "omit" };
-  if (result.outcome === "failed") return { kind: "failed", reason: result.reason ?? UNRECORDED };
+  if (result.hold === true || result.quiet === true) return { kind: "omit" };
+  if (result.outcome === "failed")
+    return {
+      kind: result.countsAsFailure === false ? "noted" : "failed",
+      reason: result.reason ?? UNRECORDED,
+    };
   if (result.reason === OVERLAPPING_RUN && result.countsAsFailure !== true)
     return { kind: "overlap" };
   if (result.reason === NOTHING_TO_REPORT && result.countsAsFailure !== true)

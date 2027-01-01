@@ -50,6 +50,7 @@ type StartedBy = {
   readonly checkIn?: { readonly scheduleId: string } | undefined;
   readonly reason?: string | undefined;
   readonly question?: string | undefined;
+  readonly mail?: unknown;
 };
 const CHECK_IN_WORDS: Record<string, string> = {
   "checkin-morning": "the morning check-in",
@@ -80,7 +81,9 @@ const startedWords = (event: StartedBy): string | undefined => {
     case "deferral.due":
       return event.subject?.type === "question"
         ? questionWords(event.subject)
-        : (DUE_WORDS[event.subject?.type ?? ""] ?? "something coming due");
+        : event.mail !== undefined
+          ? "new mail they asked to hear about"
+          : (DUE_WORDS[event.subject?.type ?? ""] ?? "something coming due");
     case "routine":
       return "a scheduled brief";
     case "watchdog":

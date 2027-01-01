@@ -6,7 +6,7 @@ import { promptLine as connectionsLine } from "../../connections/ConnectionRows.
 import { companyAccounts } from "../../github/githubWatchStore.ts";
 import { triggerWords } from "../../reply/turnVoice.ts";
 import { encoded } from "../quote.ts";
-import { setInChat, pausedInDirect } from "../tracked.ts";
+import { hearsOwnMail, mailWishesInDirect, setInChat, pausedInDirect } from "../tracked.ts";
 import {
   FALLBACK_LEAD_NAME,
   GITHUB_ACCOUNTS_SHOWN,
@@ -17,6 +17,7 @@ import {
   SHARED_TURN_LINE,
   indexAsOfLine,
   indexLines,
+  mailWishesLine,
   ownMailboxLine,
   ownMailboxUnreadLine,
   promptSectionPlaces,
@@ -151,7 +152,31 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
           .slice(0, 80)
           .join("") || FALLBACK_LEAD_NAME;
       const speaking = yield* ctx.speakers(ctx.input.events, agent?.ownerPersonId);
+      const wishes =
+        ctx.laneChat?.kind === "direct" && ctx.directWith
+          ? yield* mailWishesInDirect(
+              ctx.orgId,
+              ctx.laneChat.chatId,
+              ctx.directWith.personId,
+              ctx.agentId,
+            ).pipe(
+              Effect.provideService(SqlClient.SqlClient, ctx.sql),
+              Effect.orElseSucceed((): ReadonlyArray<string> => []),
+            )
+          : [];
       const addresses = (ctx.ownRows ?? []).map((row) => encoded(row.accountLabel ?? row.label));
+      // Only in answer to what they wrote: a check-in or a job of theirs offers nothing.
+      const offersWatch =
+        addresses.length > 0 &&
+        ctx.laneChat?.kind === "direct" &&
+        ctx.directWith != null &&
+        ctx.input.events.some(
+          (event) => event._tag === "chat.message" && event.provenance._tag === "human",
+        ) &&
+        !(yield* hearsOwnMail(ctx.orgId, ctx.directWith.personId).pipe(
+          Effect.provideService(SqlClient.SqlClient, ctx.sql),
+          Effect.orElseSucceed(() => true),
+        ));
       const mailboxLine: ReadonlyArray<Part> =
         ctx.ownRows === null
           ? [
@@ -163,7 +188,8 @@ export const seatAndHeaderProviders: ReadonlyArray<LeadContextProvider> = [
           : [
               ...(addresses.length === 0
                 ? []
-                : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel))]),
+                : [sharedPart("header", ownMailboxLine(addresses, ctx.ownLevel, offersWatch))]),
+              ...(wishes.length === 0 ? [] : [sharedPart("header", mailWishesLine(wishes))]),
               ...(!ctx.ownElsewhere && ctx.ownLapsed.length === 0
                 ? []
                 : [

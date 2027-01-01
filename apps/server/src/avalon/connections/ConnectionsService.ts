@@ -1287,13 +1287,13 @@ export class AvalonConnections extends Context.Service<
      * Server use only (the arrival feed, never an agent tool): the Inbox's change record after
      * the stored position, ids only. `off` when the owner hasn't marked its mail reads Read.
      * These reads reach a company mailbox, or the own mailbox of the person `own` names.
-     * `from`: a cursor not yet stored, to read the next page from.
+     * `from`: a cursor not stored here, to read on from; null starts afresh, from now.
      */
     readonly changes: (
       orgId: AvalonOrgId,
       connectionId: string,
       own?: string,
-      from?: MailCursor,
+      from?: MailCursor | null,
     ) => Effect.Effect<AvalonMailChanges, AvalonChatError>;
     /** Each message's headers, read once by id; a message that fails to read is `unreadable`. */
     readonly arrivals: (
@@ -1363,7 +1363,7 @@ export class AvalonConnections extends Context.Service<
       connectionId: string,
       messageId: string,
     ) => Effect.Effect<MailArrival | null, AvalonChatError>;
-    /** One bill's message, `own` as for `billSearch`. Server use only, never an agent tool. */
+    /** One message by its id, `own` as for `billSearch`. Server use only, never an agent tool. */
     readonly billMessage: (
       orgId: AvalonOrgId,
       connectionId: string,
@@ -3714,6 +3714,7 @@ const make = Effect.gen(function* () {
         label: signInPreset(service)?.label ?? service,
         ready: ready.has(service),
       })),
+      hearsNewMail: true,
       signInAddress,
       keyConnections: rows.filter(isOwnService).map(ownKeyView),
       keyServices: SERVICES.filter((entry) => entry.connect === "key"),

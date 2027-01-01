@@ -3339,6 +3339,7 @@
   "ab1925265e8f195c": "Minuten",
   "1f3c5326013a2ef9": "Stunden",
   "fa0ad46087381b40": "Tage",
+  "eba87a0b277a5195": "Um Tage oder Uhrzeiten zu ändern, sag es dem Agenten im Chat.",
   "f6d726d56ccfbc87": "Benutzerdefiniert zurückstellen",
   "0b2f3c24621a97aa": "Wähle, wann zurückgestellte Threads in deinen Posteingang zurückkehren.",
   "698572b38331f588": "Datum und Uhrzeit",
@@ -14039,25 +14040,9 @@
   "f0c2a92012694eac": ["Postfach von ", ["name"], " trennen?"],
   "a6ac762b54fe2ac3": ["Postfach von ", ["name"], ", ", ["address"], ", trennen?"],
   "0a3f38f870730718": "Avalon Flow liest und sendet dann keine E-Mails mehr über dieses Postfach. Nur diese Person kann es wieder verbinden.",
-  "046386820da5b477": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Deine Agenten lesen es nur, wenn sie für dich arbeiten, und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf.",
-        "other": "Deine Agenten lesen diese nur, wenn sie für dich arbeiten, und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf."
-      }
-    ]
-  ],
-  "e84d3f60219d5b47": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf. Nur du kannst senden, und Eigentümer sehen die Adresse, nie deine E-Mails.",
-        "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen und sprechen dich nur auf Mails daraus an, wenn du darum bittest. Wenn jemand anderes etwas daraus braucht, teilt „Einmal erlauben“ eine Suche oder einen Verlauf. Nur du kannst senden, und Eigentümer sehen die Adressen, nie deine E-Mails."
-      }
-    ]
+  "56ca89c8d3728d71": [["count", "plural", { "=1": "Deine Agenten lesen es nur, wenn sie für dich arbeiten, und nur du kannst daraus senden.", "other": "Deine Agenten lesen diese nur, wenn sie für dich arbeiten, und nur du kannst daraus senden." }]],
+  "80ae367a50518419": [
+    ["count", "plural", { "=1": "Agenten lesen es nur in deinen direkten Chats mit ihnen. Nur du kannst senden, und Eigentümer sehen die Adresse, nie deine E-Mails.", "other": "Agenten lesen diese nur in deinen direkten Chats mit ihnen. Nur du kannst senden, und Eigentümer sehen die Adressen, nie deine E-Mails." }]
   ],
   "ca518b6e905ce82e": [["address"], " muss erneut angemeldet werden"],
   "8123d0f54fcb08ee": "Agenten können dieses Unternehmenspostfach erst nutzen, wenn du dich erneut anmeldest.",
@@ -14529,6 +14514,8 @@
   "56eb21062dc791fd": "Gib einen Titel ein.",
   "a3bf3383fd174587": "Gib an, was es sagen oder tun soll.",
   "2b028c697b0e7858": "Einmal",
+  "00d69ecd829f51ff": "Wenn neue Mails kommen",
+  "e0fa242cb103ac44": "Wenn neue Mails kommen, stündlich geprüft",
   "83f808a370c0b37f": "Keine Fälligkeitszeit",
   "6c3ce51b21ec084c": "Nicht während der Pause",
   "3ac8c1468b5f5ce9": "Das Avalon Flow auf diesem Host ist älter als „Geplant“. Aktualisiere es, um geplante Einträge zu sehen.",
@@ -15094,6 +15081,15 @@
   "2964c187d48cd6e9": "Die Details konnten nicht kopiert werden. Erlaube dieser App den Zugriff auf die Zwischenablage und kopiere sie dann noch einmal.",
   "236089fd38075728": "Diese Regel kann nicht ausgeführt werden",
   "c36edd4ab93edc3a": "Bearbeite diese Regel, um eine andere Bedingung zu wählen, oder entferne sie.",
+  "a557cb3327f20a26": "Avalon Flow kann deine Mails im Blick behalten",
+  "7b38241eddd13d30": "Sag einem Agenten, wovon du hören willst, und er sagt dir von da an Bescheid. Zum Beispiel: „Sag mir Bescheid, wenn die Bank schreibt.“",
+  "444c45612268a4a1": "Einem Agenten sagen",
+  "058699ce7ebcada2": "Behalte meine Mails im Blick und sag mir Bescheid über",
+  "0e60f43d8f4590c8": "Avalon Flow behält deine Mails im Blick",
+  "059a71071a649a4f": ["Du willst hören von: ", ["what"]],
+  "1e907f351a5491cd": "Der Blick auf deine Mails ist pausiert",
+  "3f908ad949330332": "Starte es unter „Geplant“ wieder.",
+  "5666423f3a555d57": "Geplant öffnen",
   "e74bb16207ac0d9b": [["typed"], " könnte sein: ", ["names"], ". Verwende den vollen Namen."],
   "a2b3b07fee6894bf": "Agenten können dieses Konto für dein gesamtes Team nutzen, auch wenn niemand online ist. Wähle ein Konto, das beides erlaubt.",
   "1551d30392707c7d": "An Chat senden",

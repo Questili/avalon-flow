@@ -693,9 +693,10 @@ const make = Effect.gen(function* () {
           runId: string | null;
           triggerId: string | null;
           itemId: string | null;
+          byMail: number;
           budgetDeferred: number;
           wakeupId: string | null;
-        }>`SELECT e.state, json_extract(e.json, '$.subject.runId') AS "runId",
+        }>`SELECT e.state, json_type(e.json, '$.mail') IS NOT NULL AS "byMail", json_extract(e.json, '$.subject.runId') AS "runId",
             COALESCE(json_extract(e.json, '$.subject.triggerId'),
               CASE WHEN json_valid(i.payload_json) THEN json_extract(i.payload_json, '$.payload.triggerId') END
             ) AS "triggerId",
@@ -726,7 +727,12 @@ const make = Effect.gen(function* () {
               now,
               markFrom(
                 status === "fallback"
-                  ? { outcome: "failed", reason: "The agent couldn't finish this run." }
+                  ? {
+                      outcome: "failed",
+                      reason: "The agent couldn't finish this run.",
+                      // What they asked to hear of their own mail goes on until they stop it.
+                      ...(event.byMail === 1 ? { countsAsFailure: false } : {}),
+                    }
                   : messageId === null
                     ? { outcome: "skipped", reason: NOTHING_TO_REPORT }
                     : { outcome: "posted" },

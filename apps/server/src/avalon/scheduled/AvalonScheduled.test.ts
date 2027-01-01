@@ -1644,7 +1644,6 @@ it.effect.each([
       const normal = { orgId, agentId, wakeupId: wakeup };
       assert.isFalse(yield* toolAdmitted(normal, "company_sections", {}));
       const another = yield* lead.schedule(invocation, { ...scheduleInput, what: "Another list" });
-      yield* service.delete(member, key(scheduledId("native", another.itemId)));
       yield* sql`UPDATE avalon_wakeups SET status = 'completed', ended_at = ${at}
         WHERE org_id = ${orgId} AND wakeup_id = ${wakeup}`;
       yield* sql`UPDATE avalon_events SET state = 'done' WHERE org_id = ${orgId} AND event_id = ${source}`;
@@ -1692,6 +1691,18 @@ it.effect.each([
         ["new_unclassified_tool", {}],
       ] as const)
         assert.isFalse(yield* toolAdmitted(turn, name, args), name);
+      // Two of their schedules due at once share the turn; one of someone else's closes it.
+      yield* sql`INSERT INTO avalon_events (event_id, org_id, agent_id, tag, priority, json, received_at,
+          queued_at, state, wakeup_id)
+        SELECT 'second-run', org_id, agent_id, tag, priority,
+          json_set(json, '$.subject.itemId', ${another.itemId}, '$.subject.triggerId',
+            ${scheduledId("native", another.itemId)}), received_at, queued_at, state, wakeup_id
+        FROM avalon_events WHERE org_id = ${orgId} AND event_id = ${run!.id}`;
+      assert.isTrue(yield* toolAdmitted(turn, "space_find", {}));
+      yield* sql`UPDATE avalon_schedules SET said_by = ${coOwner.personId}
+        WHERE org_id = ${orgId} AND schedule_id = ${another.itemId}`;
+      assert.isFalse(yield* toolAdmitted(turn, "space_find", {}));
+      yield* sql`DELETE FROM avalon_events WHERE org_id = ${orgId} AND event_id = 'second-run'`;
       // Deleting the schedule mid-run closes the run's gate.
       yield* sql`UPDATE avalon_schedules SET deleted_at = ${at} WHERE org_id = ${orgId} AND schedule_id = ${itemId}`;
       assert.isFalse(yield* toolAdmitted(turn, "space_find", {}));

@@ -129,9 +129,7 @@ describe("Your mailbox", () => {
       "https://avalon.invented/oauth/return?state=w.x&code=y",
     );
     await userEvent.click(page.getByRole("button", { name: "Finish" }));
-    await expect
-      .element(page.getByText("Connected as meera@ambermill.example", { exact: false }))
-      .toBeVisible();
+    await expect.element(page.getByText("meera@ambermill.example", { exact: true })).toBeVisible();
     expect(host.finished).toHaveLength(1);
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
     const confirm = page.getByRole("alertdialog");
@@ -139,9 +137,7 @@ describe("Your mailbox", () => {
     await userEvent.click(confirm.getByRole("button", { name: "Cancel" }));
     await expect.element(confirm).not.toBeInTheDocument();
     expect(host.removed).toBe(0);
-    await expect
-      .element(page.getByText("Connected as meera@ambermill.example", { exact: false }))
-      .toBeVisible();
+    await expect.element(page.getByText("meera@ambermill.example", { exact: true })).toBeVisible();
     await userEvent.click(page.getByRole("button", { name: "Disconnect" }));
     await userEvent.click(
       page.getByRole("alertdialog").getByRole("button", { name: "Disconnect" }),
@@ -175,7 +171,7 @@ describe("Your mailbox", () => {
       post(popup, "other", "stale");
       post(popup, "s", "y");
       await expect
-        .element(page.getByText("Connected as meera@ambermill.example", { exact: false }))
+        .element(page.getByText("meera@ambermill.example", { exact: true }))
         .toBeVisible();
       expect(host.finished).toEqual([
         { orgId: "org-1", response: "https://avalon.invented/oauth/return?state=s&code=y" },

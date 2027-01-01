@@ -11,7 +11,7 @@ import { type AvalonConnections } from "../connections/ConnectionsService.ts";
 import { AvalonDevFakes } from "../connections/DevFakes.ts";
 import { toolsOf } from "../connections/ConnectionRows.ts";
 import { MAIL_TOOL, type MailMessage } from "../connections/MailProvider.ts";
-import { guardMailFile, guardMailText, redactMailSecrets } from "../connections/mailSecretGuard.ts";
+import { guardMailFile } from "../connections/mailSecretGuard.ts";
 import {
   senderCheckSummary,
   type SenderCheckReason,
@@ -23,7 +23,14 @@ import { isOrgPaused } from "../lead/orgState.ts";
 import { mailLine, matchAgents, wakeMatches } from "../pulse/outside.ts";
 import { RoutineModel } from "../reader/routineAsk.ts";
 import { shortHash } from "../shortHash.ts";
-import { cutLine, cutText } from "../text.ts";
+import { cutLine } from "../text.ts";
+import {
+  type DigestMail,
+  DigestMailFields,
+  guardedMail,
+  helperLine,
+  WITHHELD_MAIL,
+} from "./helperMail.ts";
 import { companyRuleMailbox } from "./ruleAccess.ts";
 import { wakeablePlaybookMail, type PlaybookMail } from "./rulePlaybook.ts";
 
@@ -49,28 +56,9 @@ const digestFields = {
 const DigestReply = Schema.Struct({ mails: Schema.Array(Schema.Struct(digestFields)) });
 export type DigestEntry = (typeof DigestReply.Type)["mails"][number];
 
-/** One mail as the helper reads it: what `mail_read_thread` would show the agent. */
-export type DigestMail = {
-  readonly mail: number;
-  readonly from: string | null;
-  readonly date: string | null;
-  readonly subject: string | null;
-  readonly text: string | null;
-  readonly attachments: ReadonlyArray<string>;
-};
-
 const DigestInput = Schema.Struct({
   mailbox: Schema.String,
-  mails: Schema.Array(
-    Schema.Struct({
-      mail: Schema.Number,
-      from: Schema.NullOr(Schema.String),
-      date: Schema.NullOr(Schema.String),
-      subject: Schema.NullOr(Schema.String),
-      text: Schema.NullOr(Schema.String),
-      attachments: Schema.Array(Schema.String),
-    }),
-  ),
+  mails: Schema.Array(Schema.Struct(DigestMailFields)),
 });
 export const encodeDigestInput = Schema.encodeEffect(Schema.fromJsonString(DigestInput));
 
@@ -144,10 +132,6 @@ const GIST_CHARS = 400;
 const DATE_CHARS = 120;
 const DATES_A_MAIL = 10;
 
-/** One line of the helper's text: no sign-in code or link, and no newline to forge another mail. */
-const helperLine = (text: string, chars: number) =>
-  cutLine(redactMailSecrets(text.slice(0, chars * 4)).text, chars);
-
 const shortLine = (text: string) => cutLine(text.slice(0, LINE_CHARS * 4), LINE_CHARS);
 
 /**
@@ -188,35 +172,12 @@ export const digestText = (
 };
 
 const OUTSIDE_PER_EVENT = 200;
-const MAIL_CHARS = 6_000;
 const MAILS_A_CALL = 40;
-const WITHHELD_MAIL = "[sign-in or security mail, contents withheld]";
 
 type Deps = {
   readonly connections: Pick<AvalonConnections["Service"], "readThread">;
   readonly digester: AvalonMailDigester["Service"];
   readonly budget: Option.Option<AvalonBudget["Service"]>;
-};
-
-/** A held mail as the guard leaves it: a sign-in mail's body never reaches the helper. */
-const guardedMail = (message: MailMessage, thread: ReadonlyArray<MailMessage>) => {
-  const firstSubject = thread[0]?.subject;
-  const guarded = guardMailText(
-    message.subject ?? "",
-    message.body?.text || message.preview || "",
-    firstSubject === undefined || firstSubject === null
-      ? undefined
-      : { alternateSubject: firstSubject },
-  );
-  return {
-    subject: guarded.subject,
-    text: guarded.withheld
-      ? WITHHELD_MAIL
-      : cutText(guarded.text, MAIL_CHARS, {
-          boundary: "codeUnit",
-          mark: (omitted) => `\n[cut: ${omitted} more characters]`,
-        }),
-  };
 };
 
 type Read = { readonly mail: PlaybookMail; readonly input?: Omit<DigestMail, "mail"> };
