@@ -34,9 +34,17 @@ const makeHost = () => {
     says: "Balance 1000",
     prints: 0,
     wait: Promise.resolve(),
+    isShut: false,
     print: async () => {
       host.prints += 1;
       await host.wait;
+      if (host.isShut)
+        return {
+          ok: false as const,
+          problem: "You can't open this.",
+          changed: false,
+          retry: false,
+        };
       const source = pdfSaying(host.says);
       const value: AvalonEnginePrintResult = {
         name: "INV-001.pdf",
@@ -122,5 +130,13 @@ describe("EnginePrintBody", () => {
     await screen.rerender(body(3));
     await expect.element(page.getByText("Balance 200")).toBeVisible();
     await expect.poll(saves).toBe("Balance 200");
+
+    // Once they may not open it, going offline doesn't bring it back.
+    host.isShut = true;
+    await screen.rerender(body(4));
+    await expect.element(page.getByText("You can't open this.")).toBeVisible();
+    await screen.rerender(body(4, false));
+    await expect.element(page.getByText(/^You're offline/)).toBeVisible();
+    expect(page.getByText("Balance 200").elements()).toHaveLength(0);
   });
 });

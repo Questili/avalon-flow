@@ -83,7 +83,10 @@ export function useAvalonPrinted<F extends object>(
       if (!isWanted) return;
       const old = held.current;
       if (!answer.ok) {
-        setSaid({ asked, page: old, problem: answer.problem });
+        // Kept for a connection that comes and goes; a page they may no longer have is let go.
+        if (answer.retry !== true) held.current = null;
+        setSaid({ asked, page: held.current, problem: answer.problem });
+        if (old !== null && held.current === null) drop(old.file);
         return;
       }
       const { value: result } = answer;
