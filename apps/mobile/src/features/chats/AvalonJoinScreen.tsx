@@ -32,7 +32,7 @@ import { useCameraPermissions } from "expo-camera";
 import { fetch as expoFetch } from "expo/fetch";
 import { useGT, useMessages } from "gt-react-native";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentRef } from "react";
-import { Linking, TextInput, View } from "react-native";
+import { TextInput, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -60,6 +60,7 @@ import { avalonLeavingAtom } from "./state/avalonLeaving";
 import { AvalonWorkFieldBox } from "./components/AvalonWorkPieces";
 import { readAvalonSignedInAs } from "./state/useAvalonReconnect";
 import { useAvalonHostChooser } from "./state/useAvalonHost";
+import { avalonOpenSettings } from "./state/avalonTaps";
 
 export type AvalonJoinParams = { readonly link?: string };
 
@@ -205,7 +206,7 @@ function AvalonJoinForm(props: { readonly openedLink: string; readonly signingOu
       gt`Allow camera access in Settings, or paste what you were sent.`,
       [
         { text: gt`Cancel`, style: "cancel" },
-        { text: gt`Open Settings`, onPress: () => void Linking.openSettings() },
+        { text: gt`Open Settings`, onPress: () => void avalonOpenSettings() },
       ],
       { cancelable: true },
     );

@@ -1,3 +1,4 @@
+import { AVALON_TAP_FAILED } from "@t3tools/client-runtime/avalon/react/avalonTap";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
@@ -33,7 +34,7 @@ import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Pressable, Share, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppBar } from "../../components/ui/AppBar";
@@ -47,7 +48,6 @@ import { ListSection } from "../../components/ui/ListSection";
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { useNowMinuteMs } from "../../lib/clock";
-import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentSession, useEnvironmentScope } from "../../state/session";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
@@ -59,6 +59,7 @@ import {
 } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
 import { AVALON_RECOVERY_UNSAVED_COPY, AvalonRecoveryCodeSection } from "./AvalonRecoveryCode";
+import { avalonCopy, avalonShare } from "./state/avalonTaps";
 
 export type AvalonDevicesParams = {
   readonly environmentId: string;
@@ -584,16 +585,13 @@ function AvalonDeviceLinkView(props: {
           tone="primary"
           icon="square.and.arrow.up"
           label="Share link"
-          // Closing the share sheet without sending is not a failure.
-          onPress={() => void Share.share({ message: link }).catch(() => undefined)}
+          onPress={() => void avalonShare({ message: link }, AVALON_TAP_FAILED.shareLink)}
         />
         <Button
           tone="secondary"
           icon={copied ? "checkmark" : "doc.on.doc"}
           label={copied ? "Copied" : "Copy link"}
-          onPress={() =>
-            void tryCopyTextWithHaptic(link, { target: "link" }).then((ok) => setCopied(ok))
-          }
+          onPress={() => void avalonCopy(link, "link").then((ok) => setCopied(ok))}
         />
       </View>
     </>

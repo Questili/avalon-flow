@@ -19,12 +19,12 @@ import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
 import { ListToggleRow } from "../../../components/ui/ListToggleRow";
-import { tryOpenExternalUrl } from "../../../lib/openExternalUrl";
 import { AvalonListPickRow } from "../components/AvalonListPickRow";
 import { AvalonStatusChip } from "../components/AvalonStatusChip";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { EngineFileRow } from "./EngineFileRow";
 import { engineFieldOpenPlan } from "./enginePage";
+import { avalonOpenLink } from "../state/avalonTaps";
 
 const mapUrl = (query: string) =>
   `${Platform.OS === "ios" ? "https://maps.apple.com/" : "geo:0,0"}?q=${query}`;
@@ -105,9 +105,7 @@ function Field(props: {
                   ? { detail: one.text }
                   : { description: one.text })}
               onPress={() =>
-                one._tag === "record"
-                  ? acts.onOpen(one.id, one.kind)
-                  : void tryOpenExternalUrl(one.url)
+                one._tag === "record" ? acts.onOpen(one.id, one.kind) : void avalonOpenLink(one.url)
               }
             />
           ))}

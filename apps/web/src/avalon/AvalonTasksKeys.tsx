@@ -40,7 +40,6 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Radio, RadioGroup } from "../components/ui/radio-group";
 import { Textarea } from "../components/ui/textarea";
-import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { usePreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
@@ -54,6 +53,7 @@ import {
   AvalonSettingsSection,
   AvalonSettingsStatus,
 } from "./settings/AvalonSettingsLayout";
+import { useAvalonCopy } from "./useAvalonCopy";
 
 interface AvalonTasksKeysTarget {
   readonly environmentId: EnvironmentId;
@@ -551,9 +551,7 @@ function CopyField(props: {
   readonly rows: number;
 }) {
   const id = useId();
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget(props.label),
-  });
+  const { copyToClipboard, isCopied } = useAvalonCopy(props.label);
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between gap-2">

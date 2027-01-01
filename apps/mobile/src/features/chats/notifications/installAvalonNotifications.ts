@@ -10,7 +10,7 @@ import * as Notifications from "expo-notifications";
 import * as Effect from "effect/Effect";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg, onLocaleChange, type M } from "gt-react-native";
-import { Linking, Platform } from "react-native";
+import { Platform } from "react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { connectionAtomRuntime } from "../../../connection/runtime";
@@ -36,6 +36,7 @@ import {
   avalonPushToken,
   type AvalonPushLeave,
 } from "./avalonPushRegistration";
+import { avalonOpenSettings } from "../state/avalonTaps";
 
 // Android shows a push only in a channel the app made; the server names one per kind.
 async function createChannels(m: M): Promise<boolean> {
@@ -113,7 +114,7 @@ export async function openAvalonNotificationSettings(): Promise<void> {
     syncRegistration?.(false);
     return;
   }
-  await Linking.openSettings();
+  await avalonOpenSettings();
 }
 
 // Leaving never waits longer than this on a host that is slow to answer.

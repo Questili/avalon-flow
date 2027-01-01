@@ -34,13 +34,13 @@ import {
   PrimaryEnvironmentPairingCredentialRejectedError,
   submitServerAuthCredential,
 } from "../environments/primary";
-import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { avalonClient } from "./avalonClient";
 import { AvalonSettingsRow, AvalonSettingsSection } from "./settings/AvalonSettingsLayout";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonCopy } from "./useAvalonCopy";
 
 interface Target {
   readonly environmentId: EnvironmentId;
@@ -185,9 +185,7 @@ function AvalonRecoveryCodeDialog(props: {
   readonly onClose: () => void;
 }) {
   const m = useMessages();
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget("recovery code"),
-  });
+  const { copyToClipboard, isCopied } = useAvalonCopy("recovery code");
   const save = () => {
     const url = URL.createObjectURL(new Blob([`${props.made.code}\n`], { type: "text/plain" }));
     const anchor = document.createElement("a");

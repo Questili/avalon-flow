@@ -386,13 +386,15 @@ export function avalonChatListRowPinnable(
 /** Beside Pin: puts a read chat back to unread for this person; opening it reads it again. */
 export const AVALON_CHATS_UNREAD = {
   mark: msg("Mark unread"),
-  failed: "Marking this chat unread",
+  failed: msg("Couldn't mark this chat unread."),
 } as const;
 
 /** Mute or unmute a chat's notifications from its row's long press, as from its details. */
 export const AVALON_CHATS_MUTE = {
   mute: msg({ context: "menu item, silences a chat's notifications" })`Mute`,
   unmute: msg({ context: "menu item, turns a chat's notifications back on" })`Unmute`,
+  failed: (muted: boolean) =>
+    muted ? msg("Couldn't mute this chat.") : msg("Couldn't unmute this chat."),
 } as const;
 
 /** A read chat with something in it; the host moves the mark back to the last message from someone else. */
@@ -438,7 +440,8 @@ export function avalonChatDraftLine(
 export const AVALON_CHATS_PIN = {
   pin: "Pin",
   unpin: "Unpin",
-  failed: "Pinning this chat",
+  failed: (pinned: boolean) =>
+    pinned ? msg("Couldn't pin this chat.") : msg("Couldn't unpin this chat."),
   setting: "Pin to top",
   settingDetail: "Keeps this chat on top of your Chats list.",
 } as const;

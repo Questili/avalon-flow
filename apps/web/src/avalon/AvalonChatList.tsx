@@ -1,6 +1,5 @@
 import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AvalonWait } from "./AvalonWait";
-import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import { useAvalonWaitingCount } from "@t3tools/client-runtime/avalon/react/avalonWaitingHooks";
 import {
   avalonChatListAgents,
@@ -18,6 +17,7 @@ import {
   type AvalonChatListRow,
   avalonRoomLine,
   AVALON_CHATS_EMPTY,
+  AVALON_CHATS_MUTE,
   AVALON_CHATS_PIN,
   AVALON_CHATS_UNREAD,
   avalonChatRowSlot,
@@ -85,7 +85,6 @@ import { ACTION_ICONS } from "./avalonActionIcons";
 import { useRelativeTimeState } from "../hooks/useRelativeTimeState";
 import { useClientSettings } from "../hooks/useSettings";
 import { formatChatTimestampTooltip } from "../timestampFormat";
-import { useAtomCommand } from "../state/use-atom-command";
 import { cn } from "../lib/utils";
 import { avalonChatRowWords } from "./avalonChatRowTime";
 import { useAvalonPageVisible } from "./AvalonSinceLookedLine";
@@ -105,6 +104,7 @@ import { useAvalonSignedOutHost } from "./avalonSignedOutHostState";
 import { avalonDeadEndCopy } from "./avalonTeammateMark";
 import { useAvalonInboxShown } from "./useAvalonSidebarAttention";
 import { useAvalonPausedAgents } from "./useAvalonStop";
+import { useAvalonTap } from "./useAvalonTap";
 import { avalonHostKeptTarget, useAvalonInbox } from "./useAvalonHost";
 import { useAvalonOpenAgentChat } from "./useAvalonOpenChat";
 import { AvalonTaskChatFace } from "./AvalonWorkStateIcon";
@@ -639,11 +639,11 @@ export function AvalonChatListItem(props: {
     messages,
   );
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(props.environmentId));
-  const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
+  const runPin = useAvalonTap(avalonClient.pin, messages);
   const canMute = useAtomValue(avalonClient.mute.permissionAtom(props.environmentId));
-  const runMute = useAtomCommand(avalonClient.mute, messages(AVALON_CHAT_COPY.muting));
+  const runMute = useAvalonTap(avalonClient.mute, messages);
   const canMarkUnread = useAtomValue(avalonClient.markUnread.permissionAtom(props.environmentId));
-  const runMarkUnread = useAtomCommand(avalonClient.markUnread, AVALON_CHATS_UNREAD.failed);
+  const runMarkUnread = useAvalonTap(avalonClient.markUnread, messages);
   const [menuOpen, setMenuOpen] = useState(false);
   const pinned = props.pinned === true;
   // The open chat reads itself straight back, so only another chat can be marked unread.
@@ -652,20 +652,20 @@ export function AvalonChatListItem(props: {
   const mutes = canMute;
   const hasActions = pins || mutes || marksUnread;
   const togglePin = () =>
-    void runPin({
-      environmentId: props.environmentId,
-      input: { chatId: chat.chatId, pinned: !pinned },
-    });
+    void runPin(
+      { environmentId: props.environmentId, input: { chatId: chat.chatId, pinned: !pinned } },
+      AVALON_CHATS_PIN.failed(!pinned),
+    );
   const toggleMute = () =>
-    void runMute({
-      environmentId: props.environmentId,
-      input: { chatId: chat.chatId, muted: !view.muted },
-    });
+    void runMute(
+      { environmentId: props.environmentId, input: { chatId: chat.chatId, muted: !view.muted } },
+      AVALON_CHATS_MUTE.failed(!view.muted),
+    );
   const markUnread = () =>
-    void runMarkUnread({
-      environmentId: props.environmentId,
-      input: { chatId: chat.chatId },
-    });
+    void runMarkUnread(
+      { environmentId: props.environmentId, input: { chatId: chat.chatId } },
+      AVALON_CHATS_UNREAD.failed,
+    );
   const api = readLocalApi();
   const showMenu = async (at: ReactMouseEvent) => {
     const clicked = await api?.contextMenu.show(

@@ -11,7 +11,7 @@ import {
   type AvalonChatMembersResult,
 } from "@t3tools/contracts/avalonChat";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { AVALON_CHAT_COPY, avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
   avalonGroupClears,
   avalonGroupCountLabel,
@@ -23,7 +23,10 @@ import {
   type AvalonGroupMemberView,
   AVALON_GROUP_FORM,
 } from "@t3tools/client-runtime/avalon/avalonGroups";
-import { AVALON_CHATS_PIN } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import {
+  AVALON_CHATS_MUTE,
+  AVALON_CHATS_PIN,
+} from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import {
   avalonChatMuted,
   avalonChatPinned,
@@ -68,6 +71,7 @@ import { avalonOneAtATime } from "./state/avalonOneAtATime";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { useAvalonIsOwnerLevel } from "./state/avalonChatOnly";
 import { AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
+import { useAvalonTap } from "./state/useAvalonTap";
 
 type AvalonGroupConfirm =
   | {
@@ -219,12 +223,12 @@ function AvalonGroupDetails(props: {
   const choosesAnswerer = canChange && answerers.length > 0;
   const onlyWhenNamed = group.chat.defaultAnswerer === false;
   const canMute = useAtomValue(avalonClient.mute.permissionAtom(environmentId));
-  const runMute = useAtomCommand(avalonClient.mute, resolve(AVALON_CHAT_COPY.muting));
+  const runMute = useAvalonTap(avalonClient.mute, resolve);
   // The company chat is always on top, so it offers no pin.
   const canPin =
     useAtomValue(avalonClient.pin.permissionAtom(environmentId)) &&
     group.chat.teamId !== AVALON_COMPANY_CHAT_TEAM_ID;
-  const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
+  const runPin = useAvalonTap(avalonClient.pin, resolve);
   const rename = useAtomCommand(avalonClient.groupRename, { reportFailure: false });
   const setLead = useAtomCommand(avalonClient.groupSetLead, { reportFailure: false });
   const removeMember = useAtomCommand(avalonClient.groupRemoveMember, { reportFailure: false });
@@ -408,7 +412,10 @@ function AvalonGroupDetails(props: {
             label="Mute notifications"
             value={muted}
             onValueChange={(next) =>
-              void runMute({ environmentId, input: { chatId, muted: next } }).then(props.onChanged)
+              void runMute(
+                { environmentId, input: { chatId, muted: next } },
+                AVALON_CHATS_MUTE.failed(next),
+              ).then(props.onChanged)
             }
           />
           {canPin ? (
@@ -416,9 +423,10 @@ function AvalonGroupDetails(props: {
               label={AVALON_CHATS_PIN.setting}
               value={avalonChatPinned(group, new Set([personId]))}
               onValueChange={(next) =>
-                void runPin({ environmentId, input: { chatId, pinned: next } }).then(
-                  props.onChanged,
-                )
+                void runPin(
+                  { environmentId, input: { chatId, pinned: next } },
+                  AVALON_CHATS_PIN.failed(next),
+                ).then(props.onChanged)
               }
             />
           ) : null}

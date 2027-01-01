@@ -201,6 +201,7 @@ vi.mock("./state/avalonChatOnly", () => ({
 }));
 // The minute tick trails the real clock, as it does on a phone between ticks.
 vi.mock("../../lib/clock", () => ({ useNowMinuteMs: () => Date.parse("2026-12-08T09:00:00Z") }));
+vi.mock("./avalonHaptics", () => ({ avalonHaptics: { error: () => {} } }));
 vi.mock("../../lib/copyTextWithHaptic", () => ({
   tryCopyTextWithHaptic: async () => host.copySucceeds,
 }));
@@ -233,9 +234,6 @@ vi.mock("../../components/ui/Button", () => ({
 }));
 vi.mock("../../components/ui/Dialog", () => ({
   confirm: (request: (typeof host.asked)[number]) => host.asked.push(request),
-}));
-vi.mock("../../components/ui/EmptyState", () => ({
-  EmptyState: ({ title }: Props) => <h2>{String(title)}</h2>,
 }));
 vi.mock("../../components/ui/ErrorBanner", () => ({
   ErrorBanner: ({ message }: Props) => <p role="alert">{String(message)}</p>,
@@ -483,7 +481,9 @@ it("says the owner's new device is linked once a session it didn't know signs in
     host.version += 1;
     for (const listener of host.listeners) listener();
   });
-  expect(container.querySelector("h2")?.textContent).toBe("Rhea's laptop is linked");
+  expect([...container.querySelectorAll("span")].map((one) => one.textContent)).toContain(
+    "Rhea's laptop is linked",
+  );
 });
 
 it("guards an unsaved recovery code on Done, back navigation, and Link a device, and shows Copied feedback", async () => {

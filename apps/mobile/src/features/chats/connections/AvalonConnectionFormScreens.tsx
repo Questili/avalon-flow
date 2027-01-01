@@ -37,7 +37,6 @@ import { AvalonScrollView } from "../components/AvalonScrollView";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { SearchField } from "../../../components/ui/SearchField";
 import { SecretTextInput } from "../../../components/ui/SecretTextInput";
-import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { AvalonLoadFailed } from "../components/AvalonLoadFailed";
 import {
@@ -62,6 +61,7 @@ import {
   type AvalonConnectionsParams,
   type AvalonConnectionsTarget,
 } from "./avalonConnectionTarget";
+import { avalonCopy } from "../state/avalonTaps";
 
 const makeKey = Schema.decodeSync(AvalonConnectionKey);
 /** A list longer than about a screen gets a search. */
@@ -356,9 +356,7 @@ function AddForm(props: {
                     <ListActionRow
                       tone="accent"
                       label={`${m(COPY.copy)}: ${m(COPY.redirectLabel)}`}
-                      onPress={() =>
-                        void tryCopyTextWithHaptic(view.signInAddress, { target: "address" })
-                      }
+                      onPress={() => void avalonCopy(view.signInAddress, "address")}
                     />
                   </ListSection>
                   <Field input={clientIdInput} label={m(clientSetup.clientIdLabel)}>

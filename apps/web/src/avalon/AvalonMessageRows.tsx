@@ -99,7 +99,6 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { AvalonCard } from "./AvalonCards";
 import { AvalonCardGroup } from "./AvalonCardGroup";
@@ -113,6 +112,7 @@ import { avalonChatRecordPlace } from "./avalonPlaces";
 import { AvalonTurnReceipt } from "./AvalonTurnReceipt";
 import { AvalonWait } from "./AvalonWait";
 import { AvalonLoadFailed } from "./AvalonWorkParts";
+import { useAvalonCopy } from "./useAvalonCopy";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type RelayRow = Extract<AvalonFeedRow, { readonly type: "relay" }>;
@@ -1172,7 +1172,7 @@ export function AvalonPendingRow(props: {
   const m = useMessages();
   const failed = entry.state === "failed";
   const [now, setNow] = useState(() => Date.now());
-  const { copyToClipboard, isCopied: copied } = useCopyToClipboard();
+  const { copyToClipboard, isCopied: copied } = useAvalonCopy();
   const pending = avalonPendingStatus(entry, props.connected, now, m);
   const status = pending.text;
   const stuck = pending.kind === "stuck";

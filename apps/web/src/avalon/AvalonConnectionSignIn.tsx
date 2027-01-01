@@ -11,7 +11,7 @@ import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
-import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { useAvalonCopy } from "./useAvalonCopy";
 
 /**
  * Opens the window the service's sign-in page loads in. It opens blank on the owner's click, so
@@ -27,9 +27,7 @@ const parseUrl = (text: string) => (URL.canParse(text) ? new URL(text) : null);
 /** The address to copy, with a Copy button. */
 function CopyAddress(props: { readonly address: string }) {
   const m = useMessages();
-  const { copyToClipboard, isCopied: copied } = useCopyToClipboard({
-    target: namedClipboardTarget(props.address),
-  });
+  const { copyToClipboard, isCopied: copied } = useAvalonCopy(props.address);
   return (
     <div className="flex items-center gap-2">
       <code className="min-w-0 flex-1 break-all rounded-md bg-muted/50 px-2 py-1.5 text-xs">

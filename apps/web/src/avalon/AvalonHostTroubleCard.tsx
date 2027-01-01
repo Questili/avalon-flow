@@ -21,7 +21,6 @@ import { memo, useState } from "react";
 
 import { Button } from "../components/ui/button";
 import { isChatOnlySession } from "./avalonChatOnlySession";
-import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { useAtomCommand } from "../state/use-atom-command";
 import { CardFrame } from "./AvalonCards";
 import { AvalonReceiptLine } from "./AvalonReceiptLine";
@@ -33,6 +32,7 @@ import {
   openAvalonSettings,
 } from "./avalonSettingsAddress";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonCopy } from "./useAvalonCopy";
 
 export type AvalonHostTapDone = { readonly line: string; readonly failed: boolean } | null;
 type Done = AvalonHostTapDone;
@@ -63,9 +63,7 @@ export const AvalonHostTroubleCard = memo(function AvalonHostTroubleCard(props: 
   const freeSpace = useAtomCommand(avalonClient.hostFreeSpace, { reportFailure: false });
   const backUp = useAtomCommand(avalonClient.hostBackUpNow, { reportFailure: false });
   const retry = useAtomCommand(avalonClient.hostRetry, { reportFailure: false });
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget(AVALON_HOST_COPY.details),
-  });
+  const { copyToClipboard, isCopied } = useAvalonCopy(AVALON_HOST_COPY.details);
   const [busy, setBusy] = useState<AvalonTroubleAction | null>(null);
   const [done, setDone] = useState<Done>(null);
   if (view === null) return null;

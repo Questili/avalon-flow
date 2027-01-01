@@ -9,7 +9,7 @@ import type {
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg, type M } from "gt-i18n";
 
-import type { AvalonFeedViewer } from "../avalonChatFeed.ts";
+import { AVALON_CHAT_COPY, type AvalonFeedViewer } from "../avalonChatFeed.ts";
 import {
   indexAvalonMembersById,
   indexAvalonReactionsByMessage,
@@ -19,6 +19,7 @@ import {
   type AvalonReactionChip,
 } from "../avalonReactions.ts";
 import type { AvalonHookApp } from "./avalonHookApp.ts";
+import { makeAvalonTapHooks } from "./avalonTap.ts";
 
 /** Cards the host takes reactions on; it still refuses the rest (approval and deferral cards). */
 const REACTABLE_WIDGETS: ReadonlySet<string> = new Set(["choice", "task", "routine"]);
@@ -48,7 +49,8 @@ export const avalonMessageReactable = (
 
 /** A chat's reactions: who may react, each message's chips, and the toggle a chip or picker sends. */
 export function makeAvalonChatReactionHooks<R, ER>(app: AvalonHookApp<R, ER>) {
-  const { avalonClient, useAtomCommand } = app;
+  const { avalonClient } = app;
+  const { useAvalonTap } = makeAvalonTapHooks(app);
 
   function useAvalonChatReactions(input: {
     readonly environmentId: EnvironmentId;
@@ -59,7 +61,7 @@ export function makeAvalonChatReactionHooks<R, ER>(app: AvalonHookApp<R, ER>) {
   }) {
     const { environmentId, members, viewer, resolve } = input;
     const canReactHere = useAtomValue(avalonClient.react.permissionAtom(environmentId));
-    const react = useAtomCommand(avalonClient.react, "react");
+    const react = useAvalonTap(avalonClient.react, resolve);
     const viewerMemberId = avalonViewerMemberId(members, viewer.personId);
     // A guest reads the chat but never reacts in it.
     const canReact =
@@ -81,7 +83,11 @@ export function makeAvalonChatReactionHooks<R, ER>(app: AvalonHookApp<R, ER>) {
       current: ReadonlyArray<AvalonReactionChip>,
       messageId: AvalonMessage["messageId"],
       emoji: AvalonReactionEmoji,
-    ) => void react({ environmentId, input: avalonReactionToggle(current, messageId, emoji) });
+    ) =>
+      void react(
+        { environmentId, input: avalonReactionToggle(current, messageId, emoji) },
+        AVALON_CHAT_COPY.reactionFailed,
+      );
     /** A message's chips and its toggle, null where this person may not react to it. */
     const forMessage = (
       message: Pick<AvalonMessage, "messageId" | "status" | "widgetId">,

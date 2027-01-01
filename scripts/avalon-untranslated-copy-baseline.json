@@ -4,7 +4,7 @@
   "apps/mobile/src/features/chats/components/AvalonMessageBubble.tsx": 7,
   "apps/mobile/src/features/chats/components/AvalonPeoplePicker.tsx": 1,
   "apps/mobile/src/features/chats/components/AvalonPresenceLine.tsx": 2,
-  "apps/mobile/src/features/chats/components/AvalonScreenState.tsx": 10,
+  "apps/mobile/src/features/chats/components/AvalonScreenState.tsx": 9,
   "apps/mobile/src/features/chats/components/AvalonWorkPieces.tsx": 1,
   "apps/mobile/src/features/chats/connections/AvalonConnectionFormScreens.tsx": 1,
   "apps/mobile/src/features/chats/connections/AvalonConnectionScreen.tsx": 7,

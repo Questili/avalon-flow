@@ -34,7 +34,6 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { avalonHaptics } from "../avalonHaptics";
 
 import { cn } from "../../../lib/cn";
-import { copyTextWithHaptic, tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { type NativeMarkdownTextStyle } from "../../../native/SelectableMarkdownText";
 import {
   avalonChangedAfterReading,
@@ -118,6 +117,7 @@ import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 import { AvalonDocRefs } from "./AvalonDocRefs";
 import { AvalonLinkedText, AvalonMessagePieces, useAvalonOpenTarget } from "./AvalonMessageText";
+import { avalonCopy } from "../state/avalonTaps";
 
 type MessageRow = Extract<AvalonFeedRow, { readonly type: "message" }>;
 type SystemRow = Extract<AvalonFeedRow, { readonly type: "system" }>;
@@ -551,7 +551,7 @@ function AvalonMessageBubbleRow(props: {
     if (name === "edit") return props.onEdit?.();
     if (name === "delete") return props.onDelete?.();
     if (name === "copy") {
-      copyTextWithHaptic(avalonMessageCopyText(message), { target: "avalon-message" });
+      void avalonCopy(avalonMessageCopyText(message), "avalon-message");
       return;
     }
     if (name.startsWith("react-")) {
@@ -1314,10 +1314,9 @@ export function AvalonPendingBubble(props: {
     return scheduleAvalonBounded({ delayMs: 2_000, maxRuns: 1 }, () => setCopied(false));
   }, [copied]);
   const copy = async () => {
-    const ok = await tryCopyTextWithHaptic(entry.body, { target: "avalon-message" });
+    const ok = await avalonCopy(entry.body, "avalon-message");
     setCopied(ok);
     if (ok) AccessibilityInfo.announceForAccessibility(m(AVALON_OUTBOX_STATUS.copied));
-    else Dialog.alert(gt`Couldn't copy the text.`);
   };
   const remove = () => {
     if (edit !== null && refs.length === 0) return props.onDiscard(true);

@@ -1,3 +1,4 @@
+import { AVALON_TAP_FAILED } from "@t3tools/client-runtime/avalon/react/avalonTap";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
 import {
@@ -13,7 +14,7 @@ import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Platform, Share, View } from "react-native";
+import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
@@ -22,12 +23,11 @@ import { ErrorBanner } from "../../components/ui/ErrorBanner";
 import { ListActionRow } from "../../components/ui/ListActionRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { useNowMinuteMs } from "../../lib/clock";
-import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAvalonPreventRemove } from "./avalonFormNavigation";
-import { avalonShareConfirmsSave } from "./avalonLeaveGuards";
 import { AvalonLoadFailedRow } from "./components/AvalonLoadFailed";
 import { avalonClient } from "./state/avalonClient";
+import { avalonCopy, avalonShare } from "./state/avalonTaps";
 
 export const AVALON_RECOVERY_UNSAVED_COPY = {
   title: msg("Have you saved this code?"),
@@ -193,7 +193,7 @@ function AvalonRecoveryCodeRows(props: Target) {
             icon={copied ? "checkmark" : "doc.on.doc"}
             label={m(copied ? AVALON_RECOVERY_COPY.copied : AVALON_RECOVERY_COPY.copy)}
             onPress={() =>
-              void tryCopyTextWithHaptic(made.code, { target: "recovery code" }).then((ok) => {
+              void avalonCopy(made.code, "recovery code").then((ok) => {
                 if (ok) {
                   setCopied(true);
                   markSaved();
@@ -206,19 +206,9 @@ function AvalonRecoveryCodeRows(props: Target) {
             size="compact"
             label={m(AVALON_RECOVERY_COPY.share)}
             onPress={() =>
-              void Share.share({ message: made.code })
-                .then((outcome) => {
-                  if (
-                    avalonShareConfirmsSave({
-                      platformOs: Platform.OS,
-                      action: outcome?.action,
-                      dismissedAction: Share.dismissedAction,
-                    })
-                  ) {
-                    markSaved();
-                  }
-                })
-                .catch(() => undefined)
+              void avalonShare({ message: made.code }, AVALON_TAP_FAILED.shareCode).then((kept) => {
+                if (kept) markSaved();
+              })
             }
           />
           <Button

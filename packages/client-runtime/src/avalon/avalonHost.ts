@@ -392,6 +392,10 @@ export function avalonStandInLine(
 /** The action that makes the computer standing in the usual one, so the line goes for good. */
 export const AVALON_USE_THIS_HOST = "Make default";
 
+/** The line once a press on Try again got no answer from the usual computer. */
+export const avalonStandInMessage = (message: string, failed: boolean) =>
+  failed ? `${message} Still no answer.` : message;
+
 /** Splits a stand-in status message into its primary connection headline and secondary detail. */
 export function splitAvalonStandInMessage(message: string): {
   readonly primary: string;

@@ -81,7 +81,6 @@ import { avalonDocLabelAction } from "@t3tools/client-runtime/avalon/avalonTempl
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { useNowMinuteMs } from "../../lib/clock";
 import { uuidv4 } from "../../lib/uuid";
-import { tryCopyTextWithHaptic } from "../../lib/copyTextWithHaptic";
 import { shareFileFromSource } from "../../lib/shareFileFromSource";
 import {
   SelectableMarkdownText,
@@ -125,6 +124,7 @@ import {
   exportAvalonDocMarkdown,
   isAvalonDocEditDirty,
 } from "./avalonDocEditGuard";
+import { avalonCopy } from "./state/avalonTaps";
 
 export type AvalonDocParams = {
   readonly environmentId: string;
@@ -487,11 +487,10 @@ function AvalonDocBody(
     const url = Linking.createURL(`kin/${environmentId}/${orgId}/docs/${doc.key}`, {
       queryParams: section === null ? {} : { section },
     });
-    if (await tryCopyTextWithHaptic(url, { target: "link" })) setCopied(AVALON_DOCS.copied);
+    if (await avalonCopy(url, "link")) setCopied(AVALON_DOCS.copied);
   };
   const copyText = async (markdown: string) => {
-    if (await tryCopyTextWithHaptic(avalonDocCopyText(markdown), { target: "text" }))
-      setCopied(AVALON_DOCS.textCopied);
+    if (await avalonCopy(avalonDocCopyText(markdown), "text")) setCopied(AVALON_DOCS.textCopied);
   };
   const share = async () => {
     if (exporting) return;

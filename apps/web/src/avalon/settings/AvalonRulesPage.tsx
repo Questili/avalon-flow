@@ -27,7 +27,6 @@ import { Button } from "../../components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../../components/ui/collapsible";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
-import { namedClipboardTarget, useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { isMacPlatform } from "../../lib/utils";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -35,6 +34,7 @@ import { AvalonConfirm } from "../AvalonConfirm";
 import { AvalonGuideLink } from "../AvalonGuideLink";
 import { useAvalonLeaveGuard } from "../AvalonFormDiscard";
 import { useNowMinuteMs } from "../useAvalonClock";
+import { useAvalonCopy } from "../useAvalonCopy";
 import { avalonClient } from "../avalonClient";
 import { AvalonGateView } from "../AvalonWorkParts";
 import { useAvalonGate, useAvalonHostAt } from "../useAvalonHost";
@@ -417,9 +417,7 @@ function AvalonRulesCurrent(props: {
   readonly changed: NonNullable<AvalonRulesView["changed"]>;
   readonly onTakeCurrent: () => void;
 }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget(AVALON_RULES_COPY.stale.current),
-  });
+  const { copyToClipboard, isCopied } = useAvalonCopy(AVALON_RULES_COPY.stale.current);
   const [discarding, setDiscarding] = useState(false);
   const empty = props.changed.text.trim() === "";
   return (

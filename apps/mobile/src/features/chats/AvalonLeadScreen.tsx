@@ -24,17 +24,21 @@ import {
   avalonNextTeamAgentChoices,
   avalonRetireOffer,
 } from "@t3tools/client-runtime/avalon/avalonAgentRetire";
-import { AVALON_CHAT_COPY, avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { avalonFeedViewer } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import type { AvalonWorkNames } from "@t3tools/client-runtime/avalon/avalonWork";
 import {
   AVALON_CLEAR_CHAT_ACTION,
   AVALON_CLEAR_CHAT_DONE,
+  AVALON_CLEAR_CHAT_FAILED,
   AVALON_CLEAR_CHAT_TITLE,
   avalonClearChatBody,
   avalonClearChatKept,
   avalonOwnsDirectChat,
 } from "@t3tools/client-runtime/avalon/avalonClearChat";
-import { AVALON_CHATS_PIN } from "@t3tools/client-runtime/avalon/avalonChatListRows";
+import {
+  AVALON_CHATS_MUTE,
+  AVALON_CHATS_PIN,
+} from "@t3tools/client-runtime/avalon/avalonChatListRows";
 import {
   avalonAgentAvatar,
   avalonChatMuted,
@@ -71,6 +75,7 @@ import { useAvalonWorkDirectory } from "./state/useAvalonWork";
 import { avalonRetiredWhenNow, useAvalonAgentRetire } from "./state/useAvalonAgentRetire";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { AvalonWorkToggleRow } from "./components/AvalonWorkPieces";
+import { useAvalonTap } from "./state/useAvalonTap";
 
 export type AvalonLeadParams = {
   /** Still sent from a chat's header; the page is the same from anywhere. */
@@ -346,9 +351,9 @@ function AvalonLeadNotifications(props: {
   const inbox = useAtomValue(avalonClient.inbox({ environmentId, input: {} }));
   const canMute = useAtomValue(avalonClient.mute.permissionAtom(environmentId));
   const m = useMessages();
-  const runMute = useAtomCommand(avalonClient.mute, m(AVALON_CHAT_COPY.muting));
+  const runMute = useAvalonTap(avalonClient.mute, m);
   const canPin = useAtomValue(avalonClient.pin.permissionAtom(environmentId)) && props.pinnable;
-  const runPin = useAtomCommand(avalonClient.pin, AVALON_CHATS_PIN.failed);
+  const runPin = useAvalonTap(avalonClient.pin, m);
   const { personId } = avalonFeedViewer(
     host._tag === "host" && host.probe._tag === "ready" ? host.probe.orgs : null,
     props.orgId,
@@ -365,7 +370,10 @@ function AvalonLeadNotifications(props: {
         label="Mute notifications"
         value={muted}
         onValueChange={(next) =>
-          void runMute({ environmentId, input: { chatId: chat.chatId, muted: next } })
+          void runMute(
+            { environmentId, input: { chatId: chat.chatId, muted: next } },
+            AVALON_CHATS_MUTE.failed(next),
+          )
         }
       />
       {canPin ? (
@@ -373,7 +381,10 @@ function AvalonLeadNotifications(props: {
           label={AVALON_CHATS_PIN.setting}
           value={avalonChatPinned(chat, new Set([personId]))}
           onValueChange={(next) =>
-            void runPin({ environmentId, input: { chatId: chat.chatId, pinned: next } })
+            void runPin(
+              { environmentId, input: { chatId: chat.chatId, pinned: next } },
+              AVALON_CHATS_PIN.failed(next),
+            )
           }
         />
       ) : null}
@@ -390,11 +401,12 @@ function AvalonLeadClearChat(props: {
   readonly remembers: string | null;
 }) {
   const { environmentId } = props;
+  const m = useMessages();
   const navigation = useNavigation();
   const host = useAvalonHostAt(environmentId);
   const inbox = useAtomValue(avalonClient.inbox({ environmentId, input: {} }));
   const canClear = useAtomValue(avalonClient.clear.permissionAtom(environmentId));
-  const runClear = useAtomCommand(avalonClient.clear, "Clearing this chat");
+  const runClear = useAvalonTap(avalonClient.clear, m);
   const preview = useAtomCommand(avalonClient.clearPreview, { reportFailure: false });
   const pending = useAvalonPendingGuard();
   const { personId } = avalonFeedViewer(
@@ -433,10 +445,10 @@ function AvalonLeadClearChat(props: {
               destructive: true,
               onConfirm: () =>
                 void pending.run(async () => {
-                  const result = await runClear({
-                    environmentId,
-                    input: { chatId: chat.chatId },
-                  });
+                  const result = await runClear(
+                    { environmentId, input: { chatId: chat.chatId } },
+                    AVALON_CLEAR_CHAT_FAILED,
+                  );
                   if (!AsyncResult.isSuccess(result)) return;
                   void avalonWaiting.clearChat(environmentId, chat.chatId);
                   const kept = avalonClearChatKept(result.value.keptFiles);

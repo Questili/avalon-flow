@@ -31,6 +31,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonTeam";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
+import { AVALON_TAP_FAILED } from "@t3tools/client-runtime/avalon/react/avalonTap";
 import type { AvalonInviteId, AvalonPersonPlaceSwitches } from "@t3tools/contracts/avalonPeople";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRouter } from "@tanstack/react-router";
@@ -55,14 +56,15 @@ import { Label } from "../components/ui/label";
 import { QRCodeSvg } from "../components/ui/qr-code";
 import { Switch } from "../components/ui/switch";
 import { Textarea } from "../components/ui/textarea";
-import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { serverEnvironment } from "../state/server";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
+import { toastAvalonProblem } from "./avalonUndoToast";
 import { openAvalonAiAccounts } from "./avalonSettingsAddress";
 import { EnginePersonSpaces } from "./engine/EnginePersonSpaces";
 import { useNowMinuteMs } from "./useAvalonClock";
+import { useAvalonCopy } from "./useAvalonCopy";
 import { useAvalonOwnerLevel, useAvalonPublicUrl } from "./useAvalonOwnerLevel";
 
 /** What the dialog is showing: the name form, or a link the host just made. */
@@ -406,9 +408,7 @@ function InviteLink(props: {
     targetWasJoined,
     nowMs,
   });
-  const { copyToClipboard, isCopied } = useCopyToClipboard({
-    target: namedClipboardTarget("invite link"),
-  });
+  const { copyToClipboard, isCopied } = useAvalonCopy("invite link");
   const linkId = useId();
   const copy = avalonInviteLinkCopy(invite);
   // The connection can drop while the dialog is up; the link was made, so say how to get another.
@@ -516,7 +516,7 @@ function InviteLink(props: {
               {canShare ? (
                 <Button
                   variant="outline"
-                  // Dismissing the share sheet rejects; there is nothing to report.
+                  // Dismissing the sheet, or pressing again while it is open, rejects too.
                   onClick={() =>
                     void navigator
                       .share({
@@ -524,7 +524,14 @@ function InviteLink(props: {
                         text: sharePayload.text,
                         url: sharePayload.url,
                       })
-                      .catch(() => undefined)
+                      .catch((error: unknown) => {
+                        if (
+                          error instanceof DOMException &&
+                          (error.name === "AbortError" || error.name === "InvalidStateError")
+                        )
+                          return;
+                        toastAvalonProblem(m(AVALON_TAP_FAILED.shareLink));
+                      })
                   }
                 >
                   <ShareIcon />

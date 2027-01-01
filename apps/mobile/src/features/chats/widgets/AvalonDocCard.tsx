@@ -30,7 +30,6 @@ import {
   nativeViewerErrorMessage,
 } from "../../../lib/attachmentDownload";
 import { useNowMinuteMs } from "../../../lib/clock";
-import { tryCopyTextWithHaptic } from "../../../lib/copyTextWithHaptic";
 import { refreshAssetUrl } from "../../../state/assets";
 import { appAtomRegistry } from "../../../state/atom-registry";
 import { useAtomCommand } from "../../../state/use-atom-command";
@@ -39,6 +38,7 @@ import { avalonDocFilePreview, avalonDocFileResource } from "../avalonDocFileLoo
 import { avalonClient } from "../state/avalonClient";
 import { useAvalonWorkLink } from "../state/avalonWorkLink";
 import { avalonHostConnected } from "../state/useAvalonHost";
+import { avalonCopy } from "../state/avalonTaps";
 
 const NO_NAMES: ReadonlyMap<string, string> = new Map();
 
@@ -141,7 +141,7 @@ export const AvalonDocCard = memo(function AvalonDocCard(props: {
   const [copying, setCopying] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   const copy = async (text: string) => {
-    if (await tryCopyTextWithHaptic(text, { target: "text" })) setSaid(AVALON_DOCS.textCopied);
+    if (await avalonCopy(text, "text")) setSaid(AVALON_DOCS.textCopied);
   };
   // A long draft's card holds its opening: Copy text takes the whole of that version.
   const copyDraft = async (shown: AvalonDocCardDraftView) => {
