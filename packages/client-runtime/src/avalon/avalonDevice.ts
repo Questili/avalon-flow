@@ -120,7 +120,8 @@ export function avalonSwitchEndsCopy(
 
 /**
  * The question a join link asks on a device already signed in to that Avalon as a person. `next` is
- * whom the link is for, which the host tells only a browser signed in there.
+ * whom the link is for, which the host tells only a browser signed in there, so a phone's question
+ * never names them.
  */
 export const avalonJoinSwitchCopy = (
   signedIn: string | null,
@@ -129,7 +130,7 @@ export const avalonJoinSwitchCopy = (
 ) =>
   ({
     title:
-      signedIn !== null && next !== null
+      device === "browser" && signedIn !== null && next !== null
         ? msg`Switch this browser from ${{ signedIn }} to ${{ next }}?`
         : signedIn === null
           ? device === "phone"
@@ -151,7 +152,7 @@ export const avalonJoinSwitchCopy = (
           ? msg`This link signs in the person it was made for. ${{ signedIn }} is signed out on this phone. The chats it holds and anything not sent yet are removed.`
           : msg`${{ signedIn }} is signed out on this browser. Anything typed here but not sent is removed.`,
     already:
-      signedIn !== null && next !== null
+      device === "browser" && signedIn !== null && next !== null
         ? msg`This browser is signed in as ${{ signedIn }}. This link is for ${{ next }}.`
         : signedIn === null
           ? device === "phone"
