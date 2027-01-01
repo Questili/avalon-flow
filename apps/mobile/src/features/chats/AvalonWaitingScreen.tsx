@@ -84,7 +84,7 @@ import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonNoticeMark } from "./components/AvalonNoticeMark";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonScreenState } from "./components/AvalonScreenState";
-import { AvalonWaitingAsk } from "./components/AvalonWaitingAsk";
+import { AvalonWaitingAsk, AvalonWaitingOpen } from "./components/AvalonWaitingAsk";
 import { AvalonWaitsForRow } from "./components/AvalonWaitsForRow";
 import { AvalonFoldSection, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { useAvalonListPull } from "./components/useAvalonListPull";
@@ -759,6 +759,12 @@ function AvalonWaitingBody({
                             {cardBody}
                           </View>
                         )}
+                        {row.opensChat && item.widgetId !== null && row.asking === null ? (
+                          <AvalonWaitingOpen
+                            about={row.text ?? row.about}
+                            onPress={() => openChat(item)}
+                          />
+                        ) : null}
                         {about}
                       </ListSection>
                     );

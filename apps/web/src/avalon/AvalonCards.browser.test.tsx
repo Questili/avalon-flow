@@ -1,4 +1,6 @@
 import {
+  AvalonAskId,
+  type AvalonAttachment,
   AvalonChatError,
   AvalonOrgId,
   AvalonPersonId,
@@ -52,7 +54,15 @@ const state = vi.hoisted(() => ({
   keepAnswers: [] as Array<"kept" | "changed" | "refused">,
   keepGate: null as Promise<void> | null,
   /** What `avalon.asks.get` gives this reader, by ask id; any other id is a line. */
-  asks: new Map<string, { readonly chatId: string; readonly widget: AvalonWidget }>(),
+  asks: new Map<
+    string,
+    {
+      readonly chatId: string;
+      readonly widget: AvalonWidget;
+      readonly files?: ReadonlyArray<AvalonAttachment>;
+      readonly standsAlone?: true;
+    }
+  >(),
   askReads: [] as Array<string>,
   /** Asks whose read fails. */
   askFails: new Set<string>(),
@@ -1654,6 +1664,26 @@ describe("an ended ask card", () => {
   });
 });
 
+/** A question that is all its card says. */
+const plainAsk = (label = "Record correction") =>
+  oneAsk(
+    {
+      v: 1,
+      show: [],
+      ask: [],
+      buttons: [
+        { id: "record", label, does: "answer" },
+        { id: "leave", label: "Leave it as recorded", does: "answer" },
+      ],
+    },
+    {
+      detail: null,
+      options: [
+        { optionId: "record", label },
+        { optionId: "leave", label: "Leave it as recorded" },
+      ],
+    },
+  );
 const waitingAsk = {
   waitingId: "waiting-1",
   orgId: "org-1",
@@ -1689,7 +1719,8 @@ describe("an ask on Home", () => {
     setup();
     state.asks.set("ask-1", {
       chatId: "finance-rhea",
-      widget: oneAsk({ ...paymentBlocks, show: paymentBlocks.show.slice(0, 1) }),
+      widget: plainAsk(),
+      standsAlone: true,
     });
     const item = waitingAsk;
     const chats = kind === null ? [] : [{ chatId: "finance-rhea", kind } as AvalonChatSummary];
@@ -1700,6 +1731,7 @@ describe("an ask on Home", () => {
           viewerPersonId={item.personId}
           environmentId={EnvironmentId.make("env-1")}
           chats={chats}
+          open={null}
           onReread={() => {}}
         />
         <AvalonAskDialog
@@ -1718,7 +1750,7 @@ describe("an ask on Home", () => {
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText("For owners")).toBeVisible();
     // The dialog is portalled out of the container, so the container is the inline row alone.
-    expect(screen.container.textContent?.includes(PAYMENT_LINE)).toBe(true);
+    expect(screen.container.textContent?.includes("Record correction")).toBe(true);
     expect(screen.container.textContent?.includes(line)).toBe(shown);
     expect(dialog.element().textContent?.includes(line)).toBe(shown);
   });
@@ -1730,6 +1762,7 @@ describe("an ask on Home", () => {
         viewerPersonId={waitingAsk.personId}
         environmentId={EnvironmentId.make("env-1")}
         chats={[]}
+        open={<button type="button">Open</button>}
         onReread={() => {}}
       />
     </AppAtomRegistryProvider>
@@ -1739,7 +1772,8 @@ describe("an ask on Home", () => {
     setup();
     state.asks.set("ask-1", {
       chatId: "finance-rhea",
-      widget: oneAsk({ ...paymentBlocks, show: paymentBlocks.show.slice(0, 1) }),
+      widget: plainAsk(),
+      standsAlone: true,
     });
     state.askFails.add("ask-1");
     await using screen = await render(row());
@@ -1751,14 +1785,68 @@ describe("an ask on Home", () => {
     await expect.element(record).toBeVisible();
   });
 
-  it("leaves a card that says more than its row to be answered whole", async () => {
+  it("sends a card that is more than its question to be opened, and says so", async () => {
     setup();
     state.asks.set("ask-1", { chatId: "finance-rhea", widget: oneAsk(paymentBlocks) });
     await using screen = await render(row());
-    await expect.poll(() => state.askReads).toContain("ask-1");
+    await expect.element(screen.getByRole("button", { name: "Open" })).toBeVisible();
     await expect
       .element(screen.getByRole("button", { name: "Record correction" }))
       .not.toBeInTheDocument();
+  });
+
+  it("the whole card names the files sent with its question, above its answers", async () => {
+    setup();
+    state.asks.set("ask-1", {
+      chatId: "finance-rhea",
+      widget: oneAsk(paymentBlocks),
+      files: [
+        {
+          type: "file",
+          id: "contract",
+          name: "lease-2027.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 20_480,
+        } as AvalonAttachment,
+      ],
+    });
+    await using screen = await render(
+      <AppAtomRegistryProvider>
+        <AvalonAskDialog
+          askId={AvalonAskId.make("ask-1")}
+          environmentId={EnvironmentId.make("env-1")}
+          orgId="org-1"
+          viewerPersonId={waitingAsk.personId}
+          chats={[]}
+          label="Asked of you"
+          open
+          onOpenChange={() => {}}
+        />
+      </AppAtomRegistryProvider>,
+    );
+    void screen;
+    const file = page.getByText("lease-2027.pdf");
+    await expect.element(file).toBeVisible();
+    const answer = page.getByRole("button", { name: "Record correction" });
+    expect(file.element().getBoundingClientRect().bottom).toBeLessThanOrEqual(
+      answer.element().getBoundingClientRect().top,
+    );
+  });
+
+  it("a long answer and a long word wrap inside a narrow card instead of being cut", async () => {
+    setup();
+    const label = "Yes, pay the whole amount to the new account named in the letter from June";
+    state.asks.set("ask-1", {
+      chatId: "finance-rhea",
+      widget: plainAsk(label),
+      standsAlone: true,
+    });
+    await using screen = await render(<div style={{ width: 240 }}>{row()}</div>);
+    const button = screen.getByRole("button", { name: label });
+    await expect.element(button).toBeVisible();
+    const box = button.element();
+    expect(box.getBoundingClientRect().width).toBeLessThanOrEqual(240);
+    expect(box.scrollWidth).toBeLessThanOrEqual(box.clientWidth);
   });
 });
 

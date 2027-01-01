@@ -10,7 +10,6 @@ import {
   avalonWaitingKind,
   type AvalonHomeFilter,
 } from "@t3tools/client-runtime/avalon/avalonHome";
-import { avalonHomeRowWhole } from "@t3tools/client-runtime/avalon/avalonAskBlocks";
 import { avalonWaitingAskId } from "@t3tools/client-runtime/avalon/avalonWaitingAsk";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
@@ -433,27 +432,52 @@ function AvalonWaitingContent(props: {
                       new Date(nowMs),
                     );
                     const hasWaitingAsk = row.asking === null && avalonWaitingAskId(item) !== null;
-                    const whole = avalonHomeRowWhole(item);
+                    const titleId = `avalon-waiting-${item.waitingId}`;
+                    const openProps = {
+                      size: "compact",
+                      variant: "outline",
+                      className: "self-start",
+                      "aria-describedby": titleId,
+                    } as const;
+                    const open = row.opensChat ? (
+                      <Button
+                        {...openProps}
+                        render={
+                          <Link
+                            to="/avalon/$environmentId/$orgId/$chatId"
+                            params={{ environmentId, orgId: item.orgId, chatId: item.chatId }}
+                            search={item.messageId === null ? {} : { message: item.messageId }}
+                          />
+                        }
+                      >
+                        {m(AVALON_HOME.open)}
+                      </Button>
+                    ) : item.askId === undefined ? null : (
+                      <Button
+                        {...openProps}
+                        aria-haspopup="dialog"
+                        onClick={() => setInPlace(item.waitingId)}
+                      >
+                        {m(AVALON_HOME.open)}
+                      </Button>
+                    );
                     const body = (
                       <>
                         <AvalonNoticeMark kind={avalonWaitingKind(item)} />
                         <div className="flex min-w-0 flex-1 flex-col gap-1">
                           <span
+                            id={titleId}
+                            // Cut only past any question that is answered from its row.
                             className={cn(
-                              "text-sm font-medium text-foreground",
-                              !whole && "line-clamp-3",
+                              "text-sm font-medium wrap-anywhere text-foreground",
+                              row.title.length > 300 && "line-clamp-6",
                             )}
                           >
                             {row.title}
                           </span>
                           <span className="text-xs text-muted-foreground">{row.about}</span>
                           {row.excerpt === null ? null : (
-                            <span
-                              className={cn(
-                                "whitespace-pre-line text-sm text-foreground",
-                                !whole && "line-clamp-4",
-                              )}
-                            >
+                            <span className="line-clamp-4 text-sm wrap-anywhere whitespace-pre-line text-foreground">
                               {row.excerpt}
                             </span>
                           )}
@@ -533,11 +557,18 @@ function AvalonWaitingContent(props: {
                                 viewerPersonId={viewerPersonId}
                                 environmentId={environmentId}
                                 chats={chats}
+                                open={open}
                                 onReread={reread}
                               />
                             </AvalonLazy>
                           </div>
-                        ) : null}
+                        ) : item.widgetId === null ||
+                          row.asking !== null ||
+                          open === null ? null : (
+                          <div className={cn("flex border-t px-4 py-2.5", SPACE_HAIRLINE)}>
+                            {open}
+                          </div>
+                        )}
                       </li>
                     );
                   })}

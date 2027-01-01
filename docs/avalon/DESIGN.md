@@ -164,7 +164,7 @@ A click posts a structured message, which the lead acts on under its permissions
 1. One chat list for people and agents. **Notifications**, behind the bell, holds what needs you, then what is new.
 2. Agents post only decisions, evidence and questions. Status lives in widgets that update in place.
 3. Agent-to-agent talk folds into one line.
-4. Every request for your input carries its buttons: in the chat, the notification and the lock screen.
+4. Every request for your input carries its buttons in the chat. A notification, the lock screen and Home carry them only for a question that is all its card says (`avalonAskStandsAlone`); any other opens its card, so nobody approves what they weren't shown.
 5. One composer: @mention to target; everything else goes to the router.
 6. Plain words ("Deferred to Fri 9:00"). Model names appear only on task cards, small.
 7. People are their chosen picture, else their initials on a filled circle; agents and groups are blobatar faces. An agent's face moves only in an open chat: always in a direct chat, while it works in a group.

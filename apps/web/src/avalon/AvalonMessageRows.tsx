@@ -100,6 +100,7 @@ import { Textarea } from "../components/ui/textarea";
 import { Toggle, ToggleGroup } from "../components/ui/toggle-group";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
+import { AvalonAskedCard } from "./AvalonAskedCard";
 import { AvalonCard } from "./AvalonCards";
 import { AvalonCardGroup } from "./AvalonCardGroup";
 import { AvalonSettledRun } from "./AvalonReviewStatusLine";
@@ -649,12 +650,11 @@ export function AvalonAskInPlaceCard(props: {
       <p className="px-1 text-xs text-muted-foreground">{m(AVALON_SCREEN_COPY.askNotYours)}</p>
     ) : null;
   return (
-    <AvalonCard
-      widget={card.ask.widget}
+    <AvalonAskedCard
+      ask={card.ask}
       environmentId={props.environmentId}
       orgId={props.orgId}
       viewerPersonId={props.viewerPersonId}
-      heldFor={null}
       direct={card.ask.chatId === props.chatId ? props.direct : undefined}
       onTapped={() => rereadAvalonAsk(appAtomRegistry, read)}
     />

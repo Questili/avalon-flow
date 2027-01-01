@@ -508,100 +508,30 @@ it("an ask's answer sent again keeps its id, and changed words are a new answer"
   registry.dispose();
 });
 
-/** A row on Home as the host sends it: the card's question, and its first three lines. */
-const rowOf = (widget: AvalonWidget) => {
-  const state = widget.state as { question: string; detail: string | null };
-  return {
-    askId: "ask-1",
-    question: state.question,
-    excerpt: (state.detail ?? "").split("\n").filter(Boolean).slice(0, 3).join("\n"),
-  } as never;
-};
-
-it("answers stand on Home only when the row says all the card does", () => {
+it("answers stand on Home only for a card the host says is all its question", () => {
+  const buttons = [
+    { id: "record", label: "Yes", does: "answer" },
+    { id: "not-now", label: "No", does: "answer" },
+  ];
+  const widget = {
+    type: "choice",
+    closedAt: null,
+    awaiting: [],
+    state: card(
+      { v: 1, show: [], ask: [], buttons },
+      { question: "Close the\nold account?", detail: null, addressedTo: { kind: "owner_level" } },
+    ),
+  } as unknown as AvalonWidget;
   const bar = (
-    state: Record<string, unknown>,
-    row: Record<string, unknown> = {},
-    show: ReadonlyArray<unknown> = [],
-  ) => {
-    const buttons = ["Go ahead", "No"].map((label, at) => ({
-      id: `option-${at + 1}`,
-      label,
-      does: "answer",
-    }));
-    const widget = {
-      type: "choice",
-      closedAt: null,
-      awaiting: [],
-      state: card(
-        { v: 1, show, ask: [], buttons },
-        {
-          addressedTo: { kind: "owner_level" },
-          options: buttons.map(({ id, label }, at) => ({
-            optionId: id,
-            label,
-            kind: at === 0 ? "yes" : "no",
-          })),
-          ...state,
-        },
-      ),
-    } as unknown as AvalonWidget;
-    return avalonHomeAskBar(widget, avalonAskWidgetView(widget, rhea)!, rhea.personId, {
-      ...(rowOf(widget) as object),
-      ...row,
-    } as never);
-  };
-  const plan = "Design: Zoya\nBuild: Arjun\nLaunch: Dev";
-  expect(bar({ detail: plan })).not.toBeNull();
-  // A fourth line, a cut one, words the card changed since, or a fact only the card has.
-  expect(bar({ detail: `${plan}\nPay Lumen ₹4,00,000` })).toBeNull();
-  expect(bar({ detail: plan }, { excerpt: "Design: Zoya\nBuild: Ar…" })).toBeNull();
-  expect(bar({ detail: plan }, { question: "Another question?" })).toBeNull();
-  expect(
-    bar({ detail: null }, {}, [
-      { type: "table", rows: [{ label: "Amount", value: "₹25,000" }], fallback: "₹25,000" },
-    ]),
-  ).toBeNull();
-  // A question too long for a row, or a card only its chat holds.
-  expect(bar({ question: `${"Long ".repeat(80)}?`, detail: null })).toBeNull();
-  expect(bar({ detail: plan }, { askId: undefined })).toBeNull();
-});
-
-it("answers for access stand on Home only with all they give beside them", () => {
-  const bar = (yes: ReadonlyArray<{ readonly label: string; readonly line?: string }>) => {
-    const buttons = [...yes, { label: "No" }].map((one, at) => ({
-      id: `option-${at + 1}`,
-      does: { action: "space.open" },
-      protected: true,
-      ...one,
-    }));
-    const widget = {
-      type: "choice",
-      closedAt: null,
-      awaiting: [],
-      state: card(
-        { v: 1, show: [], ask: [], buttons },
-        {
-          addressedTo: { kind: "owner_level" },
-          options: buttons.map(({ id, label }, at) => ({
-            optionId: id,
-            label,
-            kind: at < yes.length ? "yes" : "no",
-          })),
-        },
-      ),
-    } as unknown as AvalonWidget;
-    return avalonHomeAskBar(
-      widget,
-      avalonAskWidgetView(widget, rhea)!,
-      rhea.personId,
-      rowOf(widget),
-    );
-  };
-  expect(bar([{ label: "Let them in", line: "Sees all deals, with amounts." }])).toMatchObject({
-    lines: ["Sees all deals, with amounts."],
-  });
-  // Two roles, or one too long for its button: the whole card says it, so that is where it is tapped.
-  expect(bar([{ label: "As Project lead" }, { label: "As Bookkeeper" }])).toBeNull();
-  expect(bar([{ label: "Let them in" }])).toBeNull();
+    ask: Pick<AvalonAsksGetResult, "standsAlone">,
+    question = "Close the old account?",
+  ) =>
+    avalonHomeAskBar({ widget, ...ask }, avalonAskWidgetView(widget, rhea)!, rhea.personId, {
+      question,
+    });
+  expect(bar({ standsAlone: true })?.buttons.map((one) => one.label)).toEqual(["Yes", "No"]);
+  // More than its question, or an older host that doesn't say.
+  expect(bar({})).toBeNull();
+  // The card asks something else than the row now.
+  expect(bar({ standsAlone: true }, "Close the new account?")).toBeNull();
 });

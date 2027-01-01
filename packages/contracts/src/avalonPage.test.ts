@@ -4,6 +4,7 @@ import {
   avalonIsStructured,
   avalonPageGist,
   avalonPlainBody,
+  avalonPreviewText,
   avalonReplyBubbles,
   avalonShowsGist,
 } from "./avalonPage.ts";
@@ -118,4 +119,15 @@ it("reads a heading with a very long run of spaces or marks at once", () => {
   expect(avalonIsStructured(`# Money${wide}today\n\nAll quiet.`)).toBe(true);
   expect(avalonIsStructured(`# Money${wide}##${wide}\n\nAll quiet.`)).toBe(true);
   expect(avalonReplyBubbles(`**Money**${wide}:\n\nAll quiet.`)).toHaveLength(1);
+});
+
+it.each([
+  ["- ₹4,00,000", "- ₹4,00,000"],
+  ["-₹4,00,000", "-₹4,00,000"],
+  ["-  Rs. 400 due", "- Rs. 400 due"],
+  ["> 500 cards", "> 500 cards"],
+  ["- Six hours on site", "Six hours on site"],
+  ["## Plan", "Plan"],
+])("keeps a mark that may belong to an amount: %s", (body, read) => {
+  expect(avalonPreviewText(body)).toBe(read);
 });

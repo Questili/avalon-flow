@@ -30,9 +30,11 @@ import { useRef, useState } from "react";
 import { View } from "react-native";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
-import { avalonWaitingKind } from "@t3tools/client-runtime/avalon/avalonHome";
+import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { AVALON_HOME, avalonWaitingKind } from "@t3tools/client-runtime/avalon/avalonHome";
 import { SymbolView } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
+import { Button } from "../../../components/ui/Button";
 import { RowPressable } from "../../../components/ui/RowPressable";
 import { uuidv4 } from "../../../lib/uuid";
 import { appAtomRegistry } from "../../../state/atom-registry";
@@ -43,6 +45,7 @@ import { AVALON_ASK_PHONE_COPY } from "../widgets/AvalonAskBlocks";
 import { AvalonCardBar } from "../widgets/AvalonCardBar";
 import { AvalonNoticeMark } from "./AvalonNoticeMark";
 import { AvalonAskSheet } from "./AvalonAskSheet";
+import { AvalonLoadFailedRow } from "./AvalonLoadFailed";
 
 // A choice card follows no links; the sheet's card never asks to open one.
 const NO_LINK = () => undefined;
@@ -64,9 +67,8 @@ interface AvalonWaitingAskProps {
 }
 
 /**
- * An ask on Home: its answers to tap here, where one tap gives them (`avalonHomeAskBar`), an action
- * under its own facts line. Anything the row doesn't say whole, a mail too, is answered only in the
- * sheet the row opens, beside its words.
+ * An ask on Home: the answers of a card that is only its question (`avalonHomeAskBar`). Any other
+ * is answered in the sheet the row and its Open button open, where the whole card is.
  */
 export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
   const { environmentId, row } = props;
@@ -74,27 +76,29 @@ export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
   const when = formatAvalonTime(new Date(row.createdAt));
   const m = useMessages();
   const read = avalonClient.askCard({ environmentId, input: { askId: props.askId } });
-  const card = Option.getOrNull(AsyncResult.value(useAtomValue(read)));
+  const result = useAtomValue(read);
+  const card = Option.getOrNull(AsyncResult.value(result));
   const access = useAtomValue(avalonAccessAtom(connectionAtomRuntime, environmentId));
-  const widget = card?.kind === "card" ? card.ask.widget : null;
+  const ask = card?.kind === "card" ? card.ask : null;
   const view =
-    widget === null
+    ask === null
       ? null
-      : avalonAskWidgetView(widget, { personId: props.viewerPersonId, access });
+      : avalonAskWidgetView(ask.widget, { personId: props.viewerPersonId, access });
   const bar =
-    widget === null || view === null
+    ask === null || view === null
       ? null
-      : avalonHomeAskBar(widget, view, props.viewerPersonId, props.item, m);
+      : avalonHomeAskBar(ask, view, props.viewerPersonId, props.item, m);
+  const openCard = () => {
+    avalonHaptics.selection();
+    setOpen(true);
+  };
   return (
     <>
       <RowPressable
         accessibilityRole="button"
         accessibilityLabel={`${row.about}. ${[row.text, row.excerpt].filter(Boolean).join(" ")}`}
         accessibilityHint={AVALON_ASK_PHONE_COPY.openHint}
-        onPress={() => {
-          avalonHaptics.selection();
-          setOpen(true);
-        }}
+        onPress={openCard}
         className="flex-row items-center gap-3 bg-grouped-card px-4 py-3"
       >
         <AvalonNoticeMark kind={avalonWaitingKind(props.item)} />
@@ -121,11 +125,7 @@ export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
             </Text>
           )}
           {row.excerpt === null ? null : (
-            <Text
-              textRole="footnote"
-              {...(bar === null ? { numberOfLines: 3 } : {})}
-              className="text-foreground-secondary"
-            >
+            <Text textRole="footnote" numberOfLines={3} className="text-foreground-secondary">
               {row.excerpt}
             </Text>
           )}
@@ -142,7 +142,16 @@ export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
           type="monochrome"
         />
       </RowPressable>
-      {bar === null || widget === null ? null : (
+      {card === null && AsyncResult.isFailure(result) ? (
+        <AvalonLoadFailedRow
+          title={m(AVALON_SCREEN_COPY.askCardFailed)}
+          cause={result}
+          onRetry={() => appAtomRegistry.refresh(read)}
+        />
+      ) : null}
+      {ask === null ? null : bar === null ? (
+        <AvalonWaitingOpen onPress={openCard} about={row.text ?? row.about} />
+      ) : (
         <View className="bg-grouped-card pr-4 pb-3 pl-12">
           {avalonAskSharedShown(props.direct, view?.mayTap === true) ? (
             <Text textRole="footnote" className="text-foreground-muted">
@@ -151,7 +160,7 @@ export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
           ) : null}
           <AvalonWaitingAnswers
             {...props}
-            target={widget}
+            target={ask.widget}
             bar={bar}
             onTapped={() => appAtomRegistry.refresh(read)}
           />
@@ -178,6 +187,22 @@ export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
         />
       ) : null}
     </>
+  );
+}
+
+/** Under a row that is answered on its whole card: the way there, in words. */
+export function AvalonWaitingOpen(props: { readonly about: string; readonly onPress: () => void }) {
+  const label = useMessages()(AVALON_HOME.open);
+  return (
+    <View className="bg-grouped-card pr-4 pb-3 pl-12">
+      <Button
+        tone="outline"
+        size="compact"
+        label={label}
+        accessibilityLabel={`${label}. ${props.about}`}
+        onPress={props.onPress}
+      />
+    </View>
   );
 }
 

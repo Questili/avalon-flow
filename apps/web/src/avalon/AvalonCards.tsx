@@ -233,7 +233,7 @@ export function CardFrame(props: {
       tabIndex={-1}
       aria-label={props.label}
       className={cn(
-        "flex w-full flex-col gap-3 rounded-xl bg-card px-4 py-3.5 text-sm",
+        "flex w-full flex-col gap-3 rounded-xl bg-card px-4 py-3.5 text-sm wrap-anywhere",
         !props.borderless && "border border-border",
       )}
     >

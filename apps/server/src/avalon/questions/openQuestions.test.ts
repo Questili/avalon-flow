@@ -5008,7 +5008,8 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
           to: "Rhea",
           question: "Approve the workshop proposal?",
           options: undefined,
-          detail: "## Workshop proposal\n- Six hours on site\n- Price: ____\n- Starts in March",
+          detail:
+            "## Workshop proposal\n- Six hours on site\n-2 seats from last year\n- Starts in March",
           intent: "workshop proposal for zoya",
           draft: { kind: "proposal" },
         },
@@ -5082,10 +5083,10 @@ it.effect("a co-owner sees what waits on the owner, read-only, and answers none 
           rowOf([`${STORED_ID.approval}act-1`, "approval", null, rhea]),
         ].toSorted(),
       );
-      // A draft's row shows its first lines; a mail's shows none of its words.
+      // A draft's row shows its first lines, a minus kept; a mail's shows none of its words.
       assert.strictEqual(
         meeraSees.find((item) => item.widgetId === draftCard)?.excerpt,
-        "Workshop proposal\nSix hours on site\nPrice: ____",
+        "Workshop proposal\nSix hours on site\n-2 seats from last year",
       );
       assert.isUndefined(meeraSees.find((item) => item.widgetId === mail.widgetId)?.excerpt);
       // Nor the words of a message in Rhea's own chat; Rhea's rows carry both.

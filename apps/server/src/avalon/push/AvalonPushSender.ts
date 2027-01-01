@@ -19,6 +19,7 @@ import {
   avalonPageGist,
   avalonPlainBody,
   AVALON_CODE_SPAN,
+  AVALON_LINE_MARK,
   AVALON_MARKDOWN_LINK,
   avalonThreadLinksAsWords,
 } from "@t3tools/contracts/avalonPage";
@@ -61,6 +62,7 @@ import { chatRecordId, personCanReadChat } from "../chat/memberAccess.ts";
 import { canPersonReadChoiceWidget } from "../chat/privateCards.ts";
 import { chatRefsFor, recordChatName } from "../chat/recordChat.ts";
 import { visibleToPeople } from "../chat/sharing.ts";
+import { avalonAskStandsAlone } from "../questions/standsAlone.ts";
 import { DM_NEWS, HELD_ID } from "../triggers/heldDelivery.ts";
 import { personHoldNow } from "../triggers/quietHold.ts";
 import { canHearRecord } from "../work/recordSight.ts";
@@ -269,7 +271,7 @@ const avalonPushPlain = (text: string, fromLineStart = true) => {
   const lead = fromLineStart ? "" : "x";
   return `${lead}${avalonThreadLinksAsWords(text)}`
     .replace(AVALON_MARKDOWN_LINK, "$1")
-    .replace(/^\s{0,3}(?:#{1,6}|>|[-*+]|\d+\.)\s+/gm, "")
+    .replace(AVALON_LINE_MARK, "")
     .replace(/```[^\s`]*/g, "")
     .replace(/(\*\*|__|~~|`)/g, "")
     .replace(/[^\S\n]+/g, " ")
@@ -308,6 +310,16 @@ const avalonCardWords = (body: string, state: unknown) => {
   }
   return undefined;
 };
+
+/** A card's own title, such as a deferred task's; undefined without one. */
+const avalonCardTitle = (state: unknown) =>
+  typeof state === "object" &&
+  state !== null &&
+  "title" in state &&
+  typeof state.title === "string" &&
+  state.title.trim() !== ""
+    ? state.title.trim()
+    : undefined;
 
 /**
  * A banner's title: who wrote it, and in a group the group's name before them. In a direct chat
@@ -406,33 +418,18 @@ const avalonOpenQuestionWords = (state: unknown, asked: boolean) => {
 };
 
 /**
- * Two quick-answer buttons for an agent's open plain question (legacy or `avalon_asks`) without
- * protection, plans, fields, free-text inputs, send actions, or sent-up drafts (R12).
+ * Two quick-answer buttons for an agent's open plain question (`asked`: unprotected, with no plan),
+ * only when the banner says all its card does (`avalonAskStandsAlone`).
  */
-const avalonNoticeChoices = (state: unknown, asked: boolean) => {
+const avalonNoticeChoices = (state: unknown, asked: boolean, files: number) => {
   if (!asked) return undefined;
   const card = Option.getOrUndefined(decodeChoiceCard(state));
-  if (card === undefined || card.answer !== null || card.replaced === true) return undefined;
-  if (
-    card.send !== undefined ||
-    card.draft !== undefined ||
-    card.draftDoc !== undefined ||
-    card.options.length !== 2
-  )
+  if (card === undefined || !avalonAskStandsAlone(card, { files, acts: false })) return undefined;
+  // A banner has room for two answers and no box for words.
+  const [first, second, ...more] = card.options;
+  if (first === undefined || second === undefined || more.length > 0) return undefined;
+  if (card.blocks !== undefined && decodeAvalonAskBlocks(card.blocks)?.ask.length !== 0)
     return undefined;
-  if (card.blocks !== undefined) {
-    const blocks = decodeAvalonAskBlocks(card.blocks);
-    if (
-      blocks === null ||
-      blocks.wordsOnly === true ||
-      blocks.ask.length > 0 ||
-      blocks.buttons.some((button) => button.does !== "answer")
-    )
-      return undefined;
-  }
-  const [first, second] = card.options;
-  if (first === undefined || second === undefined) return undefined;
-  if (first.action !== undefined || second.action !== undefined) return undefined;
   return { question: card.question, options: [first, second] as const };
 };
 
@@ -1065,10 +1062,11 @@ const make = Effect.gen(function* () {
       author_name: string | null;
       asked: number;
       plain_asked: number;
+      files: number;
       turn_id: string | null;
     }>`SELECT w.chat_id, w.type, w.revision, json_extract(w.state_json, '$.phase') AS phase,
         w.state_json, w.awaiting_json, m.seq, m.message_id, m.body, m.client_message_id,
-        m.silent,
+        m.silent, json_array_length(COALESCE(m.attachments_json, '[]')) AS files,
         ${postingTurn(sql)} AS turn_id,
         (EXISTS (SELECT 1 FROM avalon_questions q WHERE q.org_id = w.org_id AND q.state = 'open'
           AND (q.widget_id = w.widget_id OR q.raise_widget_id = w.widget_id)
@@ -1101,13 +1099,17 @@ const make = Effect.gen(function* () {
       avalonOpenQuestionWords(state, row.type === "choice" && row.asked === 1) ??
       avalonCardWords(row.body, state);
     const choices =
-      row.type === "choice" ? avalonNoticeChoices(state, row.plain_asked === 1) : undefined;
+      row.type === "choice"
+        ? avalonNoticeChoices(state, row.plain_asked === 1, row.files)
+        : undefined;
+    const title = row.type === "deferral" ? avalonCardTitle(state) : undefined;
     const kind =
       choices !== undefined
         ? ({
             category: "kin.choice",
             body: [
-              avalonPushBody(choices.question),
+              // As written: a banner that is answered loses no mark of its question.
+              choices.question.replace(/\s+/g, " "),
               ...choices.options.map(
                 (option, index) => `${index + 1} · ${option.label.replace(/\s+/g, " ")}`,
               ),
@@ -1121,9 +1123,10 @@ const make = Effect.gen(function* () {
           : row.phase === "confirmed" || row.phase === null
             ? ({ category: "kin.deferral.confirmed", body: "A deferral needs a look" } as const)
             : row.phase === "heads_up"
-              ? ({
-                  category: "kin.deferral.heads_up",
-                  body: "A deferred task is due soon.",
+              ? // Its Start now, Monday and Cancel are on the card, which says what would start.
+                ({
+                  category: "kin.message",
+                  body: title === undefined ? "A deferred task is due soon." : `Due soon: ${title}`,
                 } as const)
               : undefined;
     if (kind === undefined) return undefined;

@@ -33,6 +33,7 @@ import {
   AvalonChatHistoryInput,
   type AvalonChatHistoryResult,
 } from "@t3tools/contracts/avalonChat";
+import { AVALON_LINE_MARK } from "@t3tools/contracts/avalonPage";
 import {
   AVALON_MESSAGE_FIGURES_MAX,
   AVALON_MESSAGE_PAGES_MAX,
@@ -634,8 +635,8 @@ const ASKED_BODY_CHARS = 2_000;
 const firstLines = (text: string) =>
   text
     .split("\n")
-    .map((line) => line.replace(/^[\s#>*-]+/, "").trim())
-    .filter((line) => line !== "")
+    .map((line) => line.replace(AVALON_LINE_MARK, "").trim())
+    .filter((line) => !/^[\s#>*_-]*$/.test(line))
     .slice(0, EXCERPT_LINES);
 /** First lines cut to what a row holds; undefined when there are none. */
 const rowText = (lines: ReadonlyArray<string>) =>

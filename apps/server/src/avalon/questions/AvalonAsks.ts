@@ -101,6 +101,7 @@ import { chatPeople } from "../files/chatFiles.ts";
 import { turnThreadFor } from "../lead/turnThread.ts";
 import { currentRecordId } from "../spaceEngine/service/chatRefs.ts";
 import { personClock, personOfChat } from "./openQuestions.ts";
+import { avalonAskStandsAlone } from "./standsAlone.ts";
 
 export type Recipient =
   | AvalonPersonId
@@ -1639,6 +1640,24 @@ const make = Effect.gen(function* () {
     );
   }, transaction);
 
+  /** What a reader of the card needs beside it: its message's files, and whether it is only its question. */
+  const besideCard = Effect.fn("AvalonAsks.besideCard")(function* (
+    row: AskRow,
+    widget: AvalonWidget,
+  ) {
+    const message = yield* repo.getMessage(widget);
+    const files = Option.isNone(message) ? [] : (message.value.attachments ?? []);
+    const plans = yield* sql`SELECT 1 FROM avalon_card_plans
+      WHERE org_id = ${row.orgId} AND widget_id = ${row.widgetId} LIMIT 1`;
+    const alone =
+      row.ending === null &&
+      avalonAskStandsAlone(yield* decodeCard(widget.state), {
+        files: files.length,
+        acts: plans.length > 0,
+      });
+    return { files, ...(alone ? { standsAlone: true as const } : {}) };
+  });
+
   const read = Effect.fn("AvalonAsks.read")(function* (
     askId: AvalonAskId,
     caller: ReadonlyArray<PersonIdentity>,
@@ -1662,6 +1681,7 @@ const make = Effect.gen(function* () {
           continue;
       }
       const widget = yield* required(yield* repo.getWidget(row));
+      const beside = yield* besideCard(row, widget);
       // The clients know a named tapper and the owner level. Present just this holder's own
       // tap, leaving the protected ask and its single shared decision intact on the server.
       if (
@@ -1679,13 +1699,13 @@ const make = Effect.gen(function* () {
             buttons: blocks.buttons.map(({ protected: _, ...button }) => button),
           },
         } satisfies AvalonChoiceCardState;
-        return { askId, chatId: row.chatId, widget: { ...widget, state } };
+        return { askId, chatId: row.chatId, widget: { ...widget, state }, ...beside };
       }
       if (
         row.ending === null ||
         Option.isSome(yield* repo.activeMember({ ...row, principal: person }))
       )
-        return { askId, chatId: row.chatId, widget };
+        return { askId, chatId: row.chatId, widget, ...beside };
       // Outside its chat an ended ask is a receipt: that it was answered, by whom and when, no more.
       const { answerWords: _, ...card } = yield* decodeCard(widget.state);
       const { decidedBy } = card;

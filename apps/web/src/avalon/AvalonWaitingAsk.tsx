@@ -27,13 +27,13 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { useGT, useMessages } from "gt-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Dialog, DialogPanel, DialogPopup } from "../components/ui/dialog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAvalonAskViewer } from "./AvalonAskBlocks";
+import { AvalonAskedCard } from "./AvalonAskedCard";
 import { AvalonCardBar } from "./AvalonCardBar";
-import { AvalonCard } from "./AvalonCards";
 import { AvalonReadProblem } from "./AvalonReadProblem";
 import { AVALON_MAIN_ID } from "./AvalonSidebar";
 import { avalonKeepFocus } from "./avalonFocus";
@@ -60,6 +60,8 @@ interface AvalonWaitingAskProps {
   readonly environmentId: EnvironmentId;
   /** The inbox's chats, to tell whether the ask's chat is someone's own; empty until read. */
   readonly chats: ReadonlyArray<AvalonChatSummary>;
+  /** The way to the whole card, for a question that isn't answered here. */
+  readonly open: ReactNode;
   /** Reads Home again from the host. */
   readonly onReread: () => void;
 }
@@ -71,8 +73,8 @@ export function AvalonWaitingAsk(props: AvalonWaitingAskProps) {
 }
 
 /**
- * An ask on Home, short: its status, and the answers one tap gives; the row above it opens the rest.
- * Until its card is read there is nothing to answer: the row alone doesn't say what a yes would do.
+ * An ask on Home, short: its status, and the answers of a card that is only its question
+ * (`avalonHomeAskBar`). Any other is opened to be read and answered whole.
  */
 function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: AvalonAskId }) {
   const { environmentId, item } = props;
@@ -99,14 +101,14 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
       />
     );
   if (card?.kind === "line") return null;
-  const widget = card?.ask.widget ?? null;
-  const view = widget === null ? null : avalonAskWidgetView(widget, viewer);
+  const ask = card?.ask ?? null;
+  const view = ask === null ? null : avalonAskWidgetView(ask.widget, viewer);
   const bar =
-    widget === null || view === null
+    ask === null || view === null
       ? null
-      : avalonHomeAskBar(widget, view, props.viewerPersonId, item, m);
+      : avalonHomeAskBar(ask, view, props.viewerPersonId, item, m);
   const status = item.status ?? null;
-  if (status === null && bar === null) return null;
+  if (status === null && ask === null) return null;
   return (
     <div
       ref={keepQuestionFocus}
@@ -114,14 +116,16 @@ function AvalonWaitingOneAsk(props: AvalonWaitingAskProps & { readonly askId: Av
       className="flex flex-col gap-1.5 px-2 pb-2 outline-none"
     >
       {status === null ? null : <p className="text-xs text-muted-foreground">{status}</p>}
-      {bar === null || widget === null ? null : (
+      {ask === null ? null : bar === null ? (
+        props.open
+      ) : (
         <>
           {avalonAskSharedShown(direct, view?.mayTap === true) ? (
             <p className="text-xs text-muted-foreground">{m(AVALON_ASK_SHARED_COPY)}</p>
           ) : null}
           <AvalonWaitingAnswers
             {...props}
-            target={widget}
+            target={ask.widget}
             bar={bar}
             onTapped={() => appAtomRegistry.refresh(read)}
           />
@@ -169,12 +173,11 @@ export function AvalonAskDialog(props: {
             onRetry={() => appAtomRegistry.refresh(read)}
           >
             {card?.kind === "card" ? (
-              <AvalonCard
-                widget={card.ask.widget}
+              <AvalonAskedCard
+                ask={card.ask}
                 environmentId={props.environmentId}
                 orgId={props.orgId}
                 viewerPersonId={props.viewerPersonId}
-                heldFor={null}
                 direct={avalonChatDirect(
                   props.chats.find((chat) => chat.chatId === card.ask.chatId),
                 )}
@@ -252,7 +255,7 @@ function AvalonWaitingAnswers(
         <AvalonCardBar
           bar={props.bar}
           pending={pending}
-          size="compact"
+          size="xs-multiline"
           onPress={(id) => void press(id)}
         />
       ) : null}

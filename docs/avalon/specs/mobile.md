@@ -4,7 +4,7 @@ Status: draft, 7 Nov 2026. Covers DESIGN.md sections 5, 7 and 8 for the phase 1 
 
 ## Goal
 
-The owner opens Avalon Flow on the phone and sees one chat list, and **Home** behind the bell with what needs them and what is new. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. The same buttons appear on the notification and the lock screen.
+The owner opens Avalon Flow on the phone and sees one chat list, and **Home** behind the bell with what needs them and what is new. They message their lead in a direct chat. The lead's messages carry native cards: a task card that opens the T3 thread doing the work, and a deferral card with its buttons. A question that is all its card says can be answered from the notification, the lock screen and Home too; any other opens its card.
 
 Out of scope for phase 1: groups and the floor manager (phase 2), generated HTML widgets (phase 2), live widgets, Live Activities and the home screen agenda widget (phase 3), the space switcher (phase 5). Phone-signed approvals are retired; historical cards remain read-only.
 
@@ -272,12 +272,12 @@ and “Approvals were removed from Avalon Flow.” It has no action buttons or s
 
 - It registers categories once at install, with `Notifications.setNotificationCategoryAsync`:
 
-| Category id                 | Actions (identifier: title)                                                     | Action `options` (set on each action) |
-| --------------------------- | ------------------------------------------------------------------------------- | ------------------------------------- |
-| `avalon.approval`           | Legacy Review opens company Chats without acting                                | Retained for old notifications only   |
-| `avalon.deferral.confirmed` | none (its only tap, Undo, is on the card); an older build's buttons are removed | n/a                                   |
-| `avalon.deferral.heads_up`  | `start_now: Start now`, `monday: Monday`, `cancel: Cancel` (`isDestructive`)    | foreground, auth required             |
-| `avalon.message`            | none (tap opens chat)                                                           | n/a                                   |
+| Category id                 | Actions (identifier: title)                                                     | Action `options` (set on each action)        |
+| --------------------------- | ------------------------------------------------------------------------------- | -------------------------------------------- |
+| `avalon.approval`           | Legacy Review opens company Chats without acting                                | Retained for old notifications only          |
+| `avalon.deferral.confirmed` | none (its only tap, Undo, is on the card); an older build's buttons are removed | n/a                                          |
+| `avalon.deferral.heads_up`  | `start_now: Start now`, `monday: Monday`, `cancel: Cancel` (`isDestructive`)    | old notifications only; now `avalon.message` |
+| `avalon.message`            | none (tap opens chat)                                                           | n/a                                          |
 
 - In phase 1 every action opens the app. Background actions are not reliable when the app has been killed.
 - It adds its own `addNotificationResponseReceivedListener` and reads the synchronous `getLastNotificationResponse()` at install, so the cold-start tap is seen before upstream's consumer clears it. It decodes `AvalonPushData` and drops anything that fails or whose `deepLink` isn't `/avalon/<environmentId>/<orgId>/(chats|actions)/<id>` with ids matching the push. A button acts only when the link names the current Avalon Flow host. Then it navigates with `linkToAppPath(deepLink)`.

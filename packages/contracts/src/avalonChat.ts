@@ -1849,7 +1849,18 @@ export const AVALON_CHAT_WS_METHODS = {
 
 export const AvalonAsksGetRpc = Rpc.make(AVALON_CHAT_WS_METHODS.asksGet, {
   payload: Schema.Struct({ askId: AvalonAskId }),
-  success: Schema.Struct({ askId: AvalonAskId, chatId: AvalonChatId, widget: AvalonWidget }),
+  success: Schema.Struct({
+    askId: AvalonAskId,
+    chatId: AvalonChatId,
+    widget: AvalonWidget,
+    /** Files on the card's message: part of what is asked, so shown with the card. */
+    files: Schema.optionalKey(Schema.Array(AvalonAttachment)),
+    /**
+     * The card is only its question, so it may be answered from a row that shows just that. Absent,
+     * from an older host too: it is answered on the whole card.
+     */
+    standsAlone: Schema.optionalKey(Schema.Literal(true)),
+  }),
   error: Schema.Union([AvalonChatError, EnvironmentAuthorizationError]),
 });
 

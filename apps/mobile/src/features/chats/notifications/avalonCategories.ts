@@ -40,6 +40,7 @@ export const AVALON_NOTIFICATION_CATEGORIES = {
   ],
   // The confirm card's only tap is Undo, which the card itself offers.
   "kin.deferral.confirmed": [],
+  // New hosts never send this category: the card says what would start, so it is answered there.
   "kin.deferral.heads_up": [
     { identifier: "start_now", buttonTitle: msg("Start now"), options: openAfterUnlock },
     { identifier: "monday", buttonTitle: msg("Monday"), options: openAfterUnlock },

@@ -62,6 +62,7 @@ import {
   type AvalonChatTypingInput,
   type AvalonChatMember,
   type AvalonChatsCreateDirectInput,
+  type AvalonAsksGetRpc,
   type AvalonAttachment,
   type AvalonMessage,
   type AvalonMessageOrigin,
@@ -684,10 +685,7 @@ export type AvalonChatServiceShape = {
   readonly readAsk: (
     caller: Viewers,
     askId: AvalonAskId,
-  ) => Effect.Effect<
-    { askId: AvalonAskId; chatId: AvalonChatId; widget: AvalonWidget },
-    ServiceError
-  >;
+  ) => Effect.Effect<typeof AvalonAsksGetRpc.successSchema.Type, ServiceError>;
   readonly mootAsks: (input: Asks.MootInput) => Effect.Effect<number, ServiceError>;
   /** A card Avalon asks through the ask record (`AvalonAsks.open`, host source), and where it is. */
   readonly openHostAsk: (
