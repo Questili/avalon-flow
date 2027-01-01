@@ -1189,7 +1189,14 @@ function AvalonChatFeed(props: {
                   })),
                 saving: savingEdit,
                 onSave: (body) => saveMessageEdit(message.messageId, body),
-                onCancel: editDiscard.close,
+                onCancel: () => {
+                  const held = editDrafts[message.messageId];
+                  // Another message's unfinished edit stays when this one wasn't touched.
+                  if (held !== undefined && held.text.trim() !== held.posted.trim())
+                    return editDiscard.close();
+                  clearEditDraft(message.messageId);
+                  setEditingMessageId(null);
+                },
               }
             : null
         }
