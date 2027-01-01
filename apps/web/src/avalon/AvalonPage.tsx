@@ -298,7 +298,10 @@ function AvalonCompanyLanding(props: AvalonWorkTarget) {
           above={
             <>
               <div className="empty:hidden">
-                {first === null ? null : <AvalonFirstAgentRow target={props} first={first} />}
+                {/* Anyone else can use the Spaces here, and has nothing to press. */}
+                {first === null || (first._tag === "account" && !canSignIn) ? null : (
+                  <AvalonFirstAgentRow target={props} first={first} />
+                )}
                 <AvalonTeammateFirstStep {...props} />
               </div>
               {first !== null && first._tag !== "making" && owner ? (

@@ -32,16 +32,17 @@ export function useAvalonNeedsAi(target: AvalonScreenTarget | null): boolean {
 
 /** A new company's first agent on its way, and its chat opened once it is there. */
 export function useAvalonFirstAgent(
-  target: AvalonScreenTarget,
+  target: AvalonScreenTarget | null,
   /** Stays where the person is, who is choosing a Space and never asked for the chat. */
   quiet = false,
 ) {
   const navigation = useNavigation();
   // Settings may be open over Chats to sign an account in; the chat opens once it is closed.
   const focused = useIsFocused();
-  const { modelOptions, checking } = useAvalonAgentModelOptions(target.environmentId);
+  const environmentId = target?.environmentId ?? null;
+  const { modelOptions, checking } = useAvalonAgentModelOptions(environmentId);
   // The host tells a phone that can't sign accounts in of none, so there is no answer to wait for.
-  const canSignIn = useEnvironmentScope(target.environmentId, AuthProvidersManageScope);
+  const canSignIn = useEnvironmentScope(environmentId, AuthProvidersManageScope);
   return useAvalonFirstAgentHere(
     target,
     {
@@ -50,7 +51,7 @@ export function useAvalonFirstAgent(
       checking: checking && canSignIn,
     },
     (chatId) => {
-      if (!quiet) navigation.navigate("AvalonChat", { ...target, chatId });
+      if (!quiet && target !== null) navigation.navigate("AvalonChat", { ...target, chatId });
     },
   );
 }

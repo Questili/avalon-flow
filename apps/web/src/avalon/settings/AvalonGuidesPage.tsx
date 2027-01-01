@@ -8,6 +8,7 @@ import {
   type AvalonGuideTopicId,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { useAvalonAskOnceMade } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -23,7 +24,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useEnvironmentScope } from "../../state/session";
 import { isChatOnlySession } from "../avalonChatOnlySession";
 import { avalonClient } from "../avalonClient";
-import { useAvalonNeedsAi } from "../AvalonNeedsAi";
+import { useAvalonFirstAgent } from "../AvalonFirstAgent";
 import { avalonAiAccountsAtom } from "../avalonNavSpaces";
 import { avalonSettingsFindIn, openAvalonSettings } from "../avalonSettingsAddress";
 import { useAvalonOpenAgentChat } from "../useAvalonOpenChat";
@@ -40,7 +41,9 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
   const openAgentChat = useAvalonOpenAgentChat();
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const computer = !isChatOnlySession();
-  const needsAi = useAvalonNeedsAi(props);
+  // Made here too: someone who connected an AI account from Help may not go by Home.
+  const first = useAvalonFirstAgent(props, true);
+  const needsAi = first?._tag === "account";
   const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
 
   const initialFind = useLocation({
@@ -92,8 +95,17 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
     }
   };
 
+  const askOnceMade = useAvalonAskOnceMade(
+    chiefAgentId,
+    first,
+    (agentId, words) =>
+      void openAgentChat(props.environmentId, props.orgId, agentId, words).then((problem) => {
+        if (problem !== null) toastManager.add({ type: "error", title: problem });
+      }),
+    (problem) => toastManager.add({ type: "error", title: problem }),
+  );
   const askChief = (prompt: string) => {
-    if (chiefAgentId === null) {
+    if (chiefAgentId === null && (first === null || needsAi)) {
       // The sheet says why, and goes back to this page.
       if (needsAi && canSignIn)
         appAtomRegistry.set(avalonAiAccountsAtom, {
@@ -107,9 +119,7 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
         });
       return;
     }
-    void openAgentChat(props.environmentId, props.orgId, chiefAgentId, prompt).then((problem) => {
-      if (problem !== null) toastManager.add({ type: "error", title: problem });
-    });
+    askOnceMade(prompt);
   };
 
   return (

@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonGuides";
 import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { useAvalonAskOnceMade } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
 import { AuthProvidersManageScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -33,7 +34,7 @@ import { AvalonGetHelp } from "./AvalonGetHelp";
 import { avalonGuideTeamRoute } from "./avalonGuideRoutes";
 import { useAvalonOwnerLevel } from "./state/avalonChatOnly";
 import { avalonClient } from "./state/avalonClient";
-import { useAvalonNeedsAi } from "./state/useAvalonFirstAgent";
+import { useAvalonFirstAgent } from "./state/useAvalonFirstAgent";
 import { useAvalonInbox } from "./state/useAvalonInbox";
 import { useAvalonOpenAgentChat } from "./state/useAvalonOpenChat";
 
@@ -60,7 +61,9 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
   const orgId = route.params?.orgId ?? probe?.orgs.me[0]?.orgId ?? null;
   const target = environmentId !== null && orgId !== null ? { environmentId, orgId } : null;
 
-  const needsAi = useAvalonNeedsAi(target);
+  // Made here too: Chats makes it only while it is on screen.
+  const first = useAvalonFirstAgent(target, true);
+  const needsAi = first?._tag === "account";
 
   const session = useAtomValue(
     environmentId !== null
@@ -107,6 +110,17 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
     }
   };
 
+  const askOnceMade = useAvalonAskOnceMade(
+    chiefAgentId,
+    first,
+    (agentId, words) => {
+      if (target === null) return;
+      void openAgentChat(target.environmentId, target.orgId, agentId, words).then((problem) => {
+        if (problem !== null) Dialog.alert(problem);
+      });
+    },
+    (problem) => Dialog.alert(problem),
+  );
   const askChief = (prompt: string) => {
     if (needsAi && canManageProviders) {
       Dialog.alert(
@@ -127,13 +141,11 @@ export function AvalonGuidesScreen({ route }: StaticScreenProps<AvalonGuidesPara
       Dialog.alert(m(avalonLeadNoModel(false).detail));
       return;
     }
-    if (target === null || chiefAgentId === null) {
+    if (target === null || (chiefAgentId === null && first === null)) {
       Dialog.alert(m(AVALON_GUIDE_COPY.chiefUnavailable));
       return;
     }
-    void openAgentChat(target.environmentId, target.orgId, chiefAgentId, prompt).then((problem) => {
-      if (problem !== null) Dialog.alert(problem);
-    });
+    askOnceMade(prompt);
   };
 
   return (

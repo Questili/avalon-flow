@@ -2,17 +2,20 @@ import { useAtomValue } from "@effect/atom-react";
 import { useIsFocused, useNavigation } from "@react-navigation/native";
 import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { canManageProviderAccount } from "@t3tools/client-runtime/provider-instance-settings";
+import { isProviderSignInActive } from "@t3tools/client-runtime/provider-sign-in";
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
-import { avalonAgentDriverAllowed } from "@t3tools/contracts/avalonProviders";
+import { AVALON_PROVIDER_KEY, avalonAgentDriverAllowed } from "@t3tools/contracts/avalonProviders";
 import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { T, useGT, useMessages } from "gt-react-native";
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, type ComponentProps } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { avalonOnlyProviders } from "../../lib/avalonOnlyProviders";
 import { environmentPresentations } from "../../state/presentation";
+import { useEnvironmentQuery } from "../../state/query";
+import { serverEnvironment } from "../../state/server";
 import { useEnvironmentsWithScope } from "../../state/session";
 import { Notice } from "../../components/ui/Notice";
 import { SettingsScreen } from "../settings/components/SettingsScreen";
@@ -74,24 +77,70 @@ export function AvalonAiAccountsScreen() {
   );
 }
 
-/** Goes back to where the person came from once the first account here can answer. */
+/**
+ * Goes back to where the person came from once the first account they sign in on this visit can
+ * answer. One that is turned on again or recovers by itself leaves them here.
+ */
 function useBackOnceConnected(environmentId: SettingsTarget["environmentId"]) {
   const navigation = useNavigation();
   const focused = useIsFocused();
-  const { checking, modelOptions } = useAvalonAgentModelOptions(environmentId);
+  const { modelOptions } = useAvalonAgentModelOptions(environmentId);
   const connected = modelOptions.length > 0;
-  const hadNone = useRef(false);
+  const connectedBefore = useRef(connected);
+  const signedInHere = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the provider's own page finishes the sign-in, so only the host's list says when to go back
   useEffect(() => {
-    if (!connected) {
-      if (!checking) hadNone.current = true;
-      return;
-    }
-    if (!hadNone.current || !focused) return;
-    hadNone.current = false;
+    connectedBefore.current = connected;
+    if (!connected || !signedInHere.current || !focused) return;
+    signedInHere.current = false;
     if (navigation.canGoBack()) navigation.goBack();
-  }, [checking, connected, focused, navigation]);
-  return connected;
+  }, [connected, focused, navigation]);
+  return {
+    connected,
+    /** A sign-in or a first key under way here, or one that came to nothing. */
+    onSignIn: (underWay: boolean) => {
+      signedInHere.current = underWay && !connectedBefore.current;
+    },
+  };
+}
+
+/** One account, telling the screen when it is being signed in. */
+function Account(
+  props: ComponentProps<typeof AvalonProviderAccount> & {
+    readonly environment: SettingsTarget;
+    readonly onSignIn: (underWay: boolean) => void;
+  },
+) {
+  const { onSignIn, ...account } = props;
+  const { environment, provider } = account;
+  const { instanceId } = provider;
+  const auth = useEnvironmentQuery(
+    provider.setup?.canAuthenticate === true
+      ? serverEnvironment.providerAuthState({
+          environmentId: environment.environmentId,
+          input: { instanceId },
+        })
+      : null,
+  ).data;
+  const active = isProviderSignInActive(auth);
+  const ended = auth?.phase === "failed" || auth?.phase === "cancelled";
+  const hasKey =
+    environment.serverConfig.settings.providerInstances[instanceId]?.environment?.some(
+      ({ name }) => name === AVALON_PROVIDER_KEY,
+    ) === true;
+  const hadKey = useRef(hasKey);
+  const tell = useEffectEvent(onSignIn);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the sign-in runs on the host and the provider's own page, so only its state says one was started or stopped
+  useEffect(() => {
+    if (active) tell(true);
+    else if (ended) tell(false);
+  }, [active, ended]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a saved key shows only in the host's settings
+  useEffect(() => {
+    if (hasKey && !hadKey.current) tell(true);
+    hadKey.current = hasKey;
+  }, [hasKey]);
+  return <AvalonProviderAccount {...account} />;
 }
 
 function EnvironmentAccounts(props: {
@@ -100,7 +149,7 @@ function EnvironmentAccounts(props: {
 }) {
   const { environment } = props;
   const m = useMessages();
-  const connected = useBackOnceConnected(environment.environmentId);
+  const { connected, onSignIn } = useBackOnceConnected(environment.environmentId);
   const waits = useAvalonSpaceAskWaits(environment.environmentId);
   const { managedPolicy, settings } = environment.serverConfig;
   const keysOnly = managedPolicy?.limits?.apiKeyOnly === true;
@@ -125,8 +174,9 @@ function EnvironmentAccounts(props: {
       {waits && !connected ? <Notice message={m(AVALON_CONNECT_AI.waits)} /> : null}
       <AvalonSignInNotice show />
       {accounts.map((provider, index) => (
-        <AvalonProviderAccount
+        <Account
           key={provider.instanceId}
+          onSignIn={onSignIn}
           environment={environment}
           provider={provider}
           title={index === 0 ? environment.label : ""}
