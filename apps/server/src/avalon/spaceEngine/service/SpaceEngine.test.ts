@@ -2672,6 +2672,19 @@ it.effect("taking back a payment takes its bank matches along, or changes nothin
       match("second", { money_in: at("paid") }),
       match("rent", { money_out: at("rented") }),
     ]);
+    // The question before it goes names the amount and who it was from; a list sends for that.
+    const removes = (view: AvalonEnginePageView, kind: string) =>
+      [
+        ...(view.about?.can ?? []),
+        ...view.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+      ].find((can) => can.id === "reverse" && can.kind === kind)?.removes;
+    assert.deepEqual(removes(yield* page("rhea", "invoices", at("inv")), "payments"), {});
+    assert.deepEqual(removes(yield* page("rhea", "invoices", at("paid")), "payments"), {
+      what: "₹1,000, HIDDEN Lumen",
+    });
+    assert.deepEqual(removes(yield* page("rhea", "spending", at("rented")), "money_out"), {
+      what: "₹500, Rent",
+    });
     const reverse = [{ do: "reverse" as const, id: at("paid") }];
     const gone = yield* act("dev", reverse, "take-back");
     assert.include(gone, { _tag: "done", also });
