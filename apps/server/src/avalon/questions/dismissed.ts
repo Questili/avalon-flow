@@ -6,7 +6,6 @@ import {
   type AvalonOrgId,
   type AvalonPersonId,
   type AvalonWidget,
-  type AvalonWidgetId,
 } from "@t3tools/contracts/avalonChat";
 import type { AvalonDismissedItem } from "@t3tools/contracts/avalonBell";
 import * as Clock from "effect/Clock";
@@ -160,7 +159,7 @@ export const dismissedLately = Effect.fn("AvalonQuestionDismissed.lately")(funct
   for (const { askId, ...item } of rows)
     if (
       yield* askId === null
-        ? canPersonReadChoiceWidget(orgId, personId, item.widgetId as AvalonWidgetId)
+        ? canPersonReadChoiceWidget(orgId, personId, item.widgetId)
         : mayAnswerAsk(orgId, askId, personId)
     )
       items.push(item);

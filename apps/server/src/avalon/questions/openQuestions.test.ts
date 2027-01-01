@@ -1,6 +1,7 @@
 import { tell } from "../bell/bell.ts";
 import { addClients, addTask, writeAs } from "../spaceEngine/tasks.testkit.ts";
 import { withWorkLimitsForTest } from "../agentWorkLimits.testkit.ts";
+import { dismissedLately } from "./dismissed.ts";
 import { legacyAskCall } from "./legacyAsk.testkit.ts";
 import { ServerActivation } from "../../serverActivation.ts";
 import * as AvalonPersistence from "../persistence/AvalonPersistence.ts";
@@ -5518,12 +5519,20 @@ it.effect("a dismissed question stops waiting without a wake, and its Undo resto
       assert.strictEqual(yield* settle(orgId, TUE_1930 + 60_000), 0);
       assert.strictEqual((yield* questionRow(sql, questionId)).state, "dismissed");
       assert.lengthOf(yield* dueEvents(sql, orgId), 0);
-      // Only the person who dismissed it can undo it.
+      // Their Home lists it with what its Undo needs; only they can undo it.
+      assert.deepStrictEqual(
+        (yield* dismissedLately(orgId, owner.personId)).map(({ widgetId, revision }) => ({
+          widgetId,
+          revision,
+        })),
+        [{ widgetId, revision: dismissed.revision }],
+      );
       assert.strictEqual(
         reason(yield* Effect.flip(press(teammate("meera"), "undismiss", "meera-undo"))),
         "not_found",
       );
       yield* press(owner, "undismiss", "undo-1");
+      assert.deepStrictEqual(yield* dismissedLately(orgId, owner.personId), []);
       const reopened = yield* widget();
       assert.isNull(reopened.closedAt);
       assert.deepStrictEqual(reopened.awaiting, [owner.personId]);

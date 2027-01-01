@@ -46,7 +46,7 @@ function useBringBack() {
 export function useAvalonDismissedToast(target: AvalonWorkTarget | null) {
   const m = useMessages();
   const bringBack = useBringBack();
-  return async (widgetId: AvalonWidgetId) => {
+  const offer = async (widgetId: AvalonWidgetId) => {
     if (target === null) return;
     const item = await avalonDismissedNow(appAtomRegistry, avalonBell, target, widgetId);
     if (item === undefined) return;
@@ -56,6 +56,7 @@ export function useAvalonDismissedToast(target: AvalonWorkTarget | null) {
       async () => (await bringBack(target.environmentId, item)) ?? m(AVALON_DISMISSED.back),
     );
   };
+  return (widgetId: AvalonWidgetId) => void offer(widgetId);
 }
 
 /** What this person dismissed lately, folded at first, each with its way back. */
@@ -95,7 +96,10 @@ function AvalonDismissedRow(props: {
     setProblem(null);
     const why = await props.onBringBack();
     // Once it is back the row goes with the host's next list; its Undo stays held until then.
-    if (why === null) return avalonHaptics.success();
+    if (why === null) {
+      avalonHaptics.success();
+      return;
+    }
     avalonHaptics.warning();
     setPending(false);
     setProblem(why);

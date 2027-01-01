@@ -1877,8 +1877,11 @@ it.effect("dismiss all closes only the caller's ordinary asks and leaves mail an
     assert.isFalse(yield* closed(money.askId, rhea));
     assert.isFalse(yield* closed(mail.askId, rhea));
     assert.deepStrictEqual(yield* dismissAllQuestions(rhea, chat), { dismissed: 2, skipped: 2 });
-    // Each can be brought back, the question from before asks were stored too.
-    assert.lengthOf(yield* dismissedLately(orgId, rhea.personId), 2);
+    // The one with a card can be brought back; the one asked in words is still in the chat.
+    assert.deepStrictEqual(
+      (yield* dismissedLately(orgId, rhea.personId)).map((item) => item.question),
+      ["Owner question"],
+    );
     assert.isTrue(yield* closed(owner.askId, rhea));
     assert.strictEqual((yield* readQuestion(orgId, plain!))?.state, "dismissed");
     assert.isFalse(yield* closed(other.askId, arjun));

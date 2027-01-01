@@ -52,7 +52,7 @@ function useBringBack(environmentId: AvalonScreenTarget["environmentId"]) {
 export function useAvalonDismissedToast(target: AvalonScreenTarget, personId: string | null) {
   const m = useMessages();
   const bringBack = useBringBack(target.environmentId);
-  return async (widgetId: AvalonWidgetId) => {
+  const offer = async (widgetId: AvalonWidgetId) => {
     const item = await avalonDismissedNow(appAtomRegistry, avalonBell, target, widgetId);
     if (item === undefined) return;
     toastAvalonUndo({
@@ -61,9 +61,14 @@ export function useAvalonDismissedToast(target: AvalonScreenTarget, personId: st
       timeout: AVALON_UNDO_MS,
       undone: m(AVALON_DISMISSED.back),
       undo: () => bringBack(item),
-      place: { ...target, personId: personId ?? undefined },
+      place: {
+        environmentId: target.environmentId,
+        orgId: target.orgId,
+        personId: personId ?? undefined,
+      },
     });
   };
+  return (widgetId: AvalonWidgetId) => void offer(widgetId);
 }
 
 /** The last row taken out of the list takes the list with it: the keyboard goes to the page. */
