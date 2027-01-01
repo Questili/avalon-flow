@@ -3535,7 +3535,7 @@ it.effect("says which year an invoice's number will carry, and numbers it as bef
     const old = idOf(made, "old");
     const asks = (view: Effect.Success<ReturnType<typeof page>>) =>
       view.about!.can.find((one) => one.id === "issue")?.asks.map((one) => one.happened?.number);
-    const its = { year: "2026-27", starts: 4 };
+    const its = { year: "26-27", starts: 4 };
     // Several issued at once are asked the same.
     const many = yield* SpaceMany.SpaceMany;
     const pick = { _tag: "some" as const, ids: [old, idOf(made, "new")] };

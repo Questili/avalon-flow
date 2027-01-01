@@ -267,7 +267,7 @@ it("asks once when an invoice's day is in another year than its number will say,
       },
     ],
   });
-  const ask = (issued: string, form = issue({ year: "2026-27", starts: 4 }), agreed = "") =>
+  const ask = (issued: string, form = issue({ year: "26-27", starts: 4 }), agreed = "") =>
     avalonOddDayAsk(
       avalonFormOddDays(form, {}, { issued }, new Map(), look),
       agreed,
@@ -277,7 +277,7 @@ it("asks once when an invoice's day is in another year than its number will say,
 
   const last = ask("2026-03-31")!;
   expect(last).toMatchObject({
-    title: "Mar 31, 2026 is in 2025-26, but the number will say 2026-27.",
+    title: "Mar 31, 2026 is in 25-26, but the number will say 26-27.",
     detail: "Use this day anyway?",
     action: "Issue",
     cancel: "Change the day",
@@ -294,10 +294,10 @@ it("asks once when an invoice's day is in another year than its number will say,
   const both = ask("2027-05-15")!;
   expect(both.title).toBe("May 15 hasn't come yet.");
   expect(both.detail).toBe(
-    "May 15 is in 2027-28, but the number will say 2026-27. It counts right away, not from that day. Use this day anyway?",
+    "May 15 is in 27-28, but the number will say 26-27. It counts right away, not from that day. Use this day anyway?",
   );
 
   // On an agent's card, where a day that has come since still says its years.
-  const years = { day: "2025-26", number: "2026-27" };
+  const years = { day: "25-26", number: "26-27" };
   expect(avalonCardOddDays([{ day: "2026-03-31", years }], look)).toBe(last.title);
 });

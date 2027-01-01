@@ -364,7 +364,7 @@ it.effect("a card for a payment or an invoice carries the day that may be a slip
       // Its number says the year it is now.
       [
         { do: "move", id: idOf("old"), by: "issue" },
-        [{ day: "2026-03-31", years: { day: "2025-26", number: "2026-27" } }],
+        [{ day: "2026-03-31", years: { day: "25-26", number: "26-27" } }],
       ],
     ];
     for (const [command, odd] of cases) {

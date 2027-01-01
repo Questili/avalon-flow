@@ -12,10 +12,11 @@ export const AvalonNumberYear = Schema.Struct({
 });
 export type AvalonNumberYear = typeof AvalonNumberYear.Type;
 
-/** The year a day falls in, in full: "2025-26", or "2026" where years start in January. */
+/** The year a day falls in, as a number writes it: "25-26", or "2026" where years start in January. */
 export const avalonYearOf = (day: string, starts: number): string => {
   const year = Number(day.slice(0, 4)) - (Number(day.slice(5, 7)) < starts ? 1 : 0);
-  return starts === 1 ? String(year) : `${year}-${String((year + 1) % 100).padStart(2, "0")}`;
+  const short = (one: number) => String(one % 100).padStart(2, "0");
+  return starts === 1 ? String(year) : `${short(year)}-${short(year + 1)}`;
 };
 
 /**

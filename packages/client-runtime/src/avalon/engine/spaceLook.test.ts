@@ -58,7 +58,7 @@ describe("a Space's page at first sight", () => {
   });
 
   it("says no year for a row that keeps the number it has", () => {
-    const happened = { counts: true as const, number: { year: "2026-27", starts: 4 } };
+    const happened = { counts: true as const, number: { year: "26-27", starts: 4 } };
     const asks = [
       {
         name: "issued",
