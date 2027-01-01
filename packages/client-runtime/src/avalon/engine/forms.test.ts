@@ -11,7 +11,13 @@ import {
   avalonFieldSent,
   avalonReadNumber,
 } from "./forms.ts";
-import { avalonCardOddDays, avalonFormOddDays, avalonLookNow, avalonOddDayAsk } from "./oddDays.ts";
+import {
+  avalonCardOddDays,
+  avalonFormOddDays,
+  avalonLookNow,
+  avalonOddDayAsk,
+  avalonSettlesDay,
+} from "./oddDays.ts";
 
 it("keeps fractional quantities and refuses broken grouping", () => {
   for (const [text, expected] of [
@@ -218,6 +224,10 @@ it("asks once about a payment's day that hasn't come or is before its invoice, a
     advance: [{ id: "advances:1", text: "Deposit" }],
   };
   expect(avalonFormOddDays(pay, start, drawn, new Map(), look).size).toBe(0);
+  // So the advance is asked for beside such a day, and stays there once it is picked.
+  expect([...avalonSettlesDay(pay, odd("2026-01-05"), start)]).toEqual(["advance"]);
+  expect([...avalonSettlesDay(pay, new Map(), drawn)]).toEqual(["advance"]);
+  expect(avalonSettlesDay(pay, odd("2027-02-05"), start).size).toBe(0);
 
   // A page left open past midnight is still drawn for the day before.
   const past = Date.parse("2027-01-01T19:00:00Z");

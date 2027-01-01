@@ -10945,8 +10945,8 @@
   "455481153d8ce5e3": "Utiliser ce jour quand même ?",
   "9f61210a94432519": ["Utiliser ce jour quand même pour ", ["count"], " ", ["what"], " ?"],
   "909885718819bfdd": "Changer le jour",
-  "8050d64ed95ac479": [
-    ["count", "plural", { "one": ["La ligne ", ["line"], " contient dans « ", ["label"], " » un jour qui n’est pas encore arrivé : ", ["day"], "."], "other": [["count"], " lignes contiennent dans « ", ["label"], " » un jour qui n’est pas encore arrivé. La première est la ligne ", ["line"], " : ", ["day"], "."] }]
+  "a0381eeafb1a45aa": [
+    ["count", "plural", { "one": ["La ligne ", ["row"], " contient dans « ", ["label"], " » un jour qui n’est pas encore arrivé : ", ["day"], "."], "other": [["count"], " lignes contiennent dans « ", ["label"], " » un jour qui n’est pas encore arrivé. La première est la ligne ", ["row"], " : ", ["day"], "."] }]
   ],
   "dbcf9e8665b87fcf": ["Inchangé : ", ["fields"], ". Vérifiez avant d’enregistrer."],
   "b6adacccaf2a8d10": "It's the same one",

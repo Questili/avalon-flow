@@ -10639,7 +10639,7 @@
   "455481153d8ce5e3": "Använda den här dagen ändå?",
   "9f61210a94432519": ["Använda den här dagen ändå för ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Ändra dagen",
-  "8050d64ed95ac479": [["count", "plural", { "one": ["Rad ", ["line"], " har en dag som inte har kommit än under ”", ["label"], "”: ", ["day"], "."], "other": [["count"], " rader har en dag som inte har kommit än under ”", ["label"], "”. Den första är rad ", ["line"], ": ", ["day"], "."] }]],
+  "a0381eeafb1a45aa": [["count", "plural", { "one": ["Rad ", ["row"], " har en dag som inte har kommit än under ”", ["label"], "”: ", ["day"], "."], "other": [["count"], " rader har en dag som inte har kommit än under ”", ["label"], "”. Den första är rad ", ["row"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Oförändrat: ", ["fields"], ". Kontrollera innan du sparar."],
   "b6adacccaf2a8d10": "It's the same one",
   "36124cade014ed77": "Välj först ditt land eller skriv valutan, till exempel USD 100.",

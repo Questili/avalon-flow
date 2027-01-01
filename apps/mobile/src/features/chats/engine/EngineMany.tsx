@@ -33,7 +33,6 @@ import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
-import * as Dialog from "../../../components/ui/Dialog";
 import { GlassSurface } from "../../../components/ui/GlassSurface";
 import { IconButton } from "../../../components/ui/IconButton";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
@@ -65,6 +64,7 @@ import {
   sayAvalonEngineDone,
   useAvalonEngineChoices,
 } from "./useAvalonEngine";
+import { useEngineDayAsk } from "./useEngineDayAsk";
 
 export const { manyCalls, stepNow, useMayChangeMany } = makeAvalonEngineMany(avalonHookApp);
 
@@ -248,28 +248,17 @@ export function EngineManySheet(props: {
       : avalonFormOddDays(way, {}, form.draft, new Map(), dayLook);
   /** A day that may be a slip is asked about once, as on one record's own form. */
   const agreed = useRef<string | null>(null);
-  /** Two quick taps bring up one question. */
-  const asking = useRef(false);
+  const askDay = useEngineDayAsk();
   const save = () => {
     const ask = avalonOddDayAsk(odd, agreed.current, dayLook, label, {
       count: check?.changes ?? 0,
       what: (check?.changes === 1 ? what?.one : what?.many)?.toLocaleLowerCase() ?? "",
     });
     if (ask === null) return void form.save();
-    if (asking.current) return;
-    asking.current = true;
-    void Dialog.confirm({
-      title: ask.title,
-      message: ask.detail,
-      confirmText: ask.action,
-      cancelText: ask.cancel,
-      onConfirm: () => {
-        asking.current = false;
+    askDay(ask, {
+      yes: () => {
         agreed.current = ask.key;
         void form.save();
-      },
-      onCancel: () => {
-        asking.current = false;
       },
     });
   };

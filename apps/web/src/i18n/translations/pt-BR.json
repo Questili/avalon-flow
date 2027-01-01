@@ -10850,7 +10850,7 @@
   "455481153d8ce5e3": "Usar este dia mesmo assim?",
   "9f61210a94432519": ["Usar este dia mesmo assim para ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Mudar o dia",
-  "8050d64ed95ac479": [["count", "plural", { "one": ["A linha ", ["line"], " tem em “", ["label"], "” um dia que ainda não chegou: ", ["day"], "."], "other": [["count"], " linhas têm em “", ["label"], "” um dia que ainda não chegou. A primeira é a linha ", ["line"], ": ", ["day"], "."] }]],
+  "a0381eeafb1a45aa": [["count", "plural", { "one": ["A linha ", ["row"], " tem em “", ["label"], "” um dia que ainda não chegou: ", ["day"], "."], "other": [["count"], " linhas têm em “", ["label"], "” um dia que ainda não chegou. A primeira é a linha ", ["row"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Sem alteração: ", ["fields"], ". Confira antes de salvar."],
   "b6adacccaf2a8d10": "It's the same one",
   "36124cade014ed77": "Escolha primeiro o seu país ou escreva a moeda, como USD 100.",

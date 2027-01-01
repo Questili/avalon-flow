@@ -5562,15 +5562,15 @@
   "455481153d8ce5e3": "Użyć tego dnia mimo to?",
   "9f61210a94432519": ["Użyć tego dnia mimo to (", ["count"], " ", ["what"], ")?"],
   "909885718819bfdd": "Zmień dzień",
-  "8050d64ed95ac479": [
+  "a0381eeafb1a45aa": [
     [
       "count",
       "plural",
       {
-        "one": ["Wiersz ", ["line"], " ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł: ", ["day"], "."],
-        "few": [["count"], " wiersze mają w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["line"], ": ", ["day"], "."],
-        "many": [["count"], " wierszy ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["line"], ": ", ["day"], "."],
-        "other": [["count"], " wiersza ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["line"], ": ", ["day"], "."]
+        "one": ["Wiersz ", ["row"], " ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł: ", ["day"], "."],
+        "few": [["count"], " wiersze mają w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["row"], ": ", ["day"], "."],
+        "many": [["count"], " wierszy ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["row"], ": ", ["day"], "."],
+        "other": [["count"], " wiersza ma w polu „", ["label"], "” dzień, który jeszcze nie nadszedł. Pierwszy to wiersz ", ["row"], ": ", ["day"], "."]
       }
     ]
   ],

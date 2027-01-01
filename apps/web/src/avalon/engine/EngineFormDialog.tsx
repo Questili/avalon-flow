@@ -36,6 +36,7 @@ import {
   avalonLookNow,
   avalonOddDayAsk,
   avalonOddDaySays,
+  avalonSettlesDay,
   type AvalonOddDayAsk,
 } from "@t3tools/client-runtime/avalon/engine/oddDays";
 import {
@@ -175,12 +176,16 @@ export function EngineFormDialog(props: {
   const made = avalonFormCommand(can, draft, seen, { currency: props.currency, m, locale, typed });
   const unseen = useAvalonEngineUnseen(host.target, liveCan, draft, row?.id);
   const problems = tried && !made.ok ? made.problems : {};
-  const shown = besideAmount(more ? [...parts.first, ...parts.later] : parts.first);
-  const markOf = avalonFormMark(shown, m);
-  const fileFields = shown.filter((one) => one.type._tag === "file");
   const look = { now: host.now, zone: host.zone, locale, m };
   const dayLook = avalonLookNow(look, useNowMinuteMs());
   const odd = avalonFormOddDays(can, start, draft, forms, dayLook);
+  const settles = avalonSettlesDay(can, odd, draft);
+  const folded = more ? [] : parts.later.filter((field) => !settles.has(field.name));
+  const shown = besideAmount(
+    [...parts.first, ...parts.later].filter((field) => !folded.includes(field)),
+  );
+  const markOf = avalonFormMark(shown, m);
+  const fileFields = shown.filter((one) => one.type._tag === "file");
   const refusal =
     answer?._tag === "refused" ? avalonRefusal(answer, can, m, props.about?.id, look) : null;
   const same = answer?._tag === "same" ? answer : null;
@@ -189,7 +194,7 @@ export function EngineFormDialog(props: {
   const named = refusal !== null && refusal.fix.length === 0 ? refusal.field : null;
   /** Opens "More details" first when that is where the field waits. */
   const focus = (name: string, wrong?: string) => {
-    if (parts.later.some((field) => field.name === name)) setMore(true);
+    if (folded.some((field) => field.name === name)) setMore(true);
     requestAnimationFrame(() => {
       const control = body.current
         ?.querySelector<HTMLElement>(`[data-engine-field="${CSS.escape(name)}"]`)
@@ -342,6 +347,7 @@ export function EngineFormDialog(props: {
         adding === null ? (
           <AvalonConfirm
             ask={dayAsk && { ...dayAsk, suggestsCancel: true }}
+            settles
             onConfirm={() => {
               agreed.current = dayAsk?.key ?? null;
               submit(dayAsk?.more);
@@ -437,7 +443,7 @@ export function EngineFormDialog(props: {
             onChange={(next) => put(field.name, next)}
           />
         ))}
-        {more || parts.later.length === 0 ? null : (
+        {folded.length === 0 ? null : (
           <Button
             type="button"
             size="xs"
@@ -445,7 +451,7 @@ export function EngineFormDialog(props: {
             className="self-start"
             disabled={busy}
             onClick={() => {
-              const [next] = parts.later;
+              const [next] = folded;
               if (next !== undefined) focus(next.name);
             }}
           >

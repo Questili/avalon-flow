@@ -10367,7 +10367,7 @@
   "455481153d8ce5e3": "Use this day anyway?",
   "9f61210a94432519": ["Use this day anyway for ", ["count"], " ", ["what"], "?"],
   "909885718819bfdd": "Change the day",
-  "8050d64ed95ac479": [["count", "plural", { "one": ["Line ", ["line"], " has a day that hasn't come yet under ", ["label"], ": ", ["day"], "."], "other": [["count"], " rows have a day that hasn't come yet under ", ["label"], ". The first is line ", ["line"], ": ", ["day"], "."] }]],
+  "a0381eeafb1a45aa": [["count", "plural", { "one": ["Row ", ["row"], " has a day that hasn't come yet under ", ["label"], ": ", ["day"], "."], "other": [["count"], " rows have a day that hasn't come yet under ", ["label"], ". The first is row ", ["row"], ": ", ["day"], "."] }]],
   "dbcf9e8665b87fcf": ["Still as before: ", ["fields"], ". Check before you save."],
   "b6adacccaf2a8d10": "It's the same one",
   "36124cade014ed77": "Choose your country first, or write the currency, like USD 100.",

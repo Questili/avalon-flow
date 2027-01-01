@@ -246,6 +246,7 @@ export function EngineManyDialog(props: {
       over={
         <AvalonConfirm
           ask={dayAsk && { ...dayAsk, suggestsCancel: true }}
+          settles
           onConfirm={() => {
             agreed.current = dayAsk?.key ?? null;
             save();

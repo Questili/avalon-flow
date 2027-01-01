@@ -2036,7 +2036,7 @@ describe("SpaceTransfer", () => {
         });
         assert.isTrue(late.ready, JSON.stringify(late.problems));
         assert.deepStrictEqual(late.ahead, [
-          { label: "Paid on", count: 1, line: 2, day: "2027-02-05", counts: true },
+          { label: "Paid on", count: 1, row: 1, day: "2027-02-05", counts: true },
         ]);
         const payApplied = yield* transfer.apply(as("rhea"), {
           orgId,
@@ -2260,7 +2260,7 @@ describe("SpaceTransfer", () => {
         ",Orbit Dental,Signs,2027-05-04,1200,0,Draft",
       ].join("\n");
       assert.deepStrictEqual((yield* checkPaste("rhea", "invoices", "invoices", later)).ahead, [
-        { label: "Issued on", count: 1, line: 2, day: "2027-05-04", counts: true },
+        { label: "Issued on", count: 1, row: 1, day: "2027-05-04", counts: true },
       ]);
       const made = yield* importPaste("rhea", "invoices", "invoices", sheet);
       assert.deepStrictEqual(yield* Effect.forEach(made.ids, stands), [

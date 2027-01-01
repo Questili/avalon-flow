@@ -1250,7 +1250,7 @@ export const planImport = Effect.fn("SpaceTransfer.plan")(function* (
       {
         label: field.label,
         count: late.length,
-        line: first.line,
+        row: first.row,
         day: first.day.slice(0, 10),
         ...(counts ? { counts: true as const } : {}),
       },
