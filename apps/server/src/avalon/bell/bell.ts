@@ -186,7 +186,7 @@ const dueAsSent = (item: SpaceWaitItem, company: string): Due | undefined =>
         ...(item.by.length === 10 ? {} : { zone: company }),
         late: item.state === "late",
         dueToday: item.state === "today",
-        ...(item.numbered === true && item.of !== undefined ? { for: item.of } : {}),
+        ...(item.for === undefined ? {} : { for: item.for }),
       };
 type Due = NonNullable<AvalonBellItem["due"]>;
 

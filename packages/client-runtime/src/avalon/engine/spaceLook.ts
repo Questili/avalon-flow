@@ -315,8 +315,12 @@ function rowTitle(
 ): string {
   const m = resolver(plan.context);
   const { titleColumn } = plan;
+  // One with no number yet keeps the words it goes by: a draft is "Orbit · Booking app".
   if (plan.number !== undefined)
-    return headedName(row, plan.block.facts) ?? (row.title.trim() || m(COPY.untitled));
+    return (
+      (numberOf(plan, row) === null ? null : headedName(row, plan.block.facts)) ??
+      (row.title.trim() || m(COPY.untitled))
+    );
   if (!plan.retitled) {
     const shown =
       titleColumn === null
@@ -340,6 +344,15 @@ function rowTitle(
     others.find((one) => !isKeeper(one))?.text ?? (others.length > 0 ? row.title.trim() : "");
   return own ?? (other || (leadColumn === undefined ? m(COPY.untitled) : ""));
 }
+
+/** All a row goes by, where its title stands alone: "Orbit Dental Care, INV/26-27/001". */
+export const avalonRowName = ({ number, row, title }: AvalonRowLook) =>
+  [title || row.title, number].filter(Boolean).join(", ");
+
+const numberOf = ({ context, number }: ListPlan, row: AvalonEngineRow) =>
+  number === undefined
+    ? null
+    : avalonCellText(number.type, row.cells[number.name], context)?.trim() || null;
 
 /** Whom a numbered record is for, in its number's place. Null for none, or one this reader may not know. */
 function headedName(row: AvalonEngineRow, facts: AvalonEngineFacts | undefined): string | null {
@@ -600,30 +613,32 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
         SECOND[one.role] !== undefined,
     )
     .sort((a, b) => Number(isNamePart(b)) - Number(isNamePart(a)) || rank(a) - rank(b));
-  // Its number ends the line, and keeps its place there: it is what the paper and the bank say.
+  // Its number comes right after its days: a long line is cut from the end, and two bills of one
+  // client differ by it.
   const number = beside.filter(isNumber);
-  const second = [
-    ...beside.filter((one) => !isNumber(one)).slice(0, SECOND_LINE - number.length),
-    ...number,
-  ].map((one) => ({
-    ...one,
-    // Its words are its own: one finished may have the same day and say it another way.
-    ...(one.name === due && lateBy?.due != null && isDueLabel(one.label)
-      ? { column: { ...one.column, type: { _tag: "text" as const } } }
-      : {}),
-    text:
-      one.name === due && lateBy?.due != null && isDueLabel(one.label)
-        ? lateBy.due
-        : one.name === level && lead._tag === "level"
-          ? lead.text
-          : isYesNo(one)
-            ? one.label
-            : whole === "all" && one.name === block.facts?.level?.left
-              ? m(COPY.left(one.text ?? ""))
-              : isNamedDay(one)
-                ? namedDay(one, context)
-                : named(one),
-  }));
+  const others = beside.filter((one) => !isNumber(one)).slice(0, SECOND_LINE - number.length);
+  const isDay = (one: AvalonCellLook) => number.length > 0 && one.column.type._tag === "date";
+  const second = [...others.filter(isDay), ...number, ...others.filter((one) => !isDay(one))].map(
+    (one) => ({
+      ...one,
+      // Its words are its own: one finished may have the same day and say it another way.
+      ...(one.name === due && lateBy?.due != null && isDueLabel(one.label)
+        ? { column: { ...one.column, type: { _tag: "text" as const } } }
+        : {}),
+      text:
+        one.name === due && lateBy?.due != null && isDueLabel(one.label)
+          ? lateBy.due
+          : one.name === level && lead._tag === "level"
+            ? lead.text
+            : isYesNo(one)
+              ? one.label
+              : whole === "all" && one.name === block.facts?.level?.left
+                ? m(COPY.left(one.text ?? ""))
+                : isNamedDay(one)
+                  ? namedDay(one, context)
+                  : named(one),
+    }),
+  );
   const spoken = [
     leadSpoken(lead, context),
     title,
@@ -637,6 +652,7 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     row,
     lead,
     title,
+    number: number[0]?.text ?? null,
     second,
     trailing: trailing ?? null,
     tone: row.done ? "done" : late !== null ? "late" : "plain",

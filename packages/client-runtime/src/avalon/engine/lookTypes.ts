@@ -105,6 +105,8 @@ export interface AvalonRowLook {
   readonly row: AvalonEngineRow;
   readonly lead: AvalonRowLead;
   readonly title: string;
+  /** Its number, where the title is whom it is for: two bills of one client differ by it. */
+  readonly number: string | null;
   /** At most three, most important first; the last gives way first when there is no room. */
   readonly second: ReadonlyArray<AvalonCellLook>;
   /** At the end of the row, never cut. */

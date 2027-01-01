@@ -4,7 +4,7 @@ import type {
   AvalonLookTone,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonCheckColumn, avalonRowName } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import type { AvalonEngineColumn, AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -159,7 +159,10 @@ function ActRow(props: EngineRowProps) {
   const spoken =
     toggleCol === null
       ? row.spoken
-      : [toggled ? toggleCol.label : gt`Not ${{ label: toggleCol.label.toLowerCase() }}`, row.title]
+      : [
+          toggled ? toggleCol.label : gt`Not ${{ label: toggleCol.label.toLowerCase() }}`,
+          avalonRowName(row),
+        ]
           .filter(Boolean)
           .join(", ");
   const toggleNext = () => {
@@ -183,7 +186,7 @@ function ActRow(props: EngineRowProps) {
               ) : (
                 <AvalonTick
                   className="justify-center"
-                  label={gt`${{ action: run.label }}: ${{ title: row.title }}`}
+                  label={gt`${{ action: run.label }}: ${{ title: avalonRowName(row) }}`}
                   disabled={busy}
                   onPress={() => acts.onAct(run, row)}
                 >
@@ -198,8 +201,8 @@ function ActRow(props: EngineRowProps) {
                   className="justify-center"
                   label={
                     toggled
-                      ? gt`Undo ${{ action: toggleCol.label }}: ${{ title: row.title }}`
-                      : gt`${{ action: toggleCol.label }}: ${{ title: row.title }}`
+                      ? gt`Undo ${{ action: toggleCol.label }}: ${{ title: avalonRowName(row) }}`
+                      : gt`${{ action: toggleCol.label }}: ${{ title: avalonRowName(row) }}`
                   }
                   disabled={busy}
                   onPress={toggleNext}
@@ -232,7 +235,7 @@ function ActRow(props: EngineRowProps) {
       more={
         props.moves === true && holdable
           ? {
-              label: gt`What you can do with ${{ title: row.title }}`,
+              label: gt`What you can do with ${{ title: avalonRowName(row) }}`,
               onPress: () => acts.onHold(list, row),
             }
           : undefined

@@ -180,7 +180,7 @@ describe("client-runtime engine waits helpers", () => {
     const bill = item({ title: "INV/26-27/001", of: "Orbit Dental Care", say: "Invoice due" });
     // An older host doesn't say that its title is only a number.
     expect(avalonSpaceWaitName(bill).title).toBe("INV/26-27/001");
-    const numbered = { ...bill, numbered: true };
+    const numbered = { ...bill, for: "Orbit Dental Care" };
     expect(avalonSpaceWaitName(numbered).title).toBe("Orbit Dental Care");
     expect(avalonSpaceWaitDetail(numbered, at)).toBe(
       "12 days late · due Dec 20 · INV/26-27/001 · Clinic · Invoice due",

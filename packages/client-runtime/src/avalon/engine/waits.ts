@@ -119,13 +119,13 @@ const formatDay = (
 
 type DueContext = Pick<AvalonLookContext, "now" | "zone" | "readerZone" | "locale" | "m">;
 
-/** What a waiting record goes by, and what stands quietly beside it: whom it is for, or its number. */
-export const avalonSpaceWaitName = ({
-  numbered,
-  of,
-  title,
-}: AvalonEngineWaitItem): { readonly title: string; readonly beside: string | undefined } =>
-  numbered === true && of !== undefined ? { title: of, beside: title } : { title, beside: of };
+/** What a waiting record goes by: its own title, or whom it is for with its number kept apart. */
+export const avalonSpaceWaitName = (
+  item: AvalonEngineWaitItem,
+): { readonly title: string; readonly number: string | undefined } =>
+  item.for === undefined
+    ? { title: item.title, number: undefined }
+    : { title: item.for, number: item.title };
 
 /**
  * How late something is and when it was due, as a row under Notifications says it. `zone` is the
@@ -177,8 +177,9 @@ export function avalonSpaceWaitParts(
   context: DueContext,
 ): { readonly late: string | null; readonly due: string | null; readonly rest: string } {
   const { by } = item;
-  const rest = [avalonSpaceWaitName(item).beside ?? "", item.spaceName, item.say ?? ""]
-    .filter((part) => part !== "")
+  const { number } = avalonSpaceWaitName(item);
+  const rest = [number, item.of === item.for ? undefined : item.of, item.spaceName, item.say]
+    .filter(Boolean)
     .join(" · ");
   return by === undefined
     ? { late: null, due: null, rest }
@@ -212,8 +213,7 @@ export function avalonAskedRecord(item: AvalonEngineWaitItem | undefined, contex
   if (item === undefined) return null;
   const { late, due } = avalonSpaceWaitParts(item, context);
   const { space, recordId } = item;
-  const { title, beside } = avalonSpaceWaitName(item);
-  const number = item.numbered === true ? beside : undefined;
+  const { title, number } = avalonSpaceWaitName(item);
   const detail = [late, due, number, item.say].filter(Boolean).join(" · ");
   return { space, recordId, title, detail };
 }

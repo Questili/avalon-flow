@@ -38,8 +38,8 @@ export const AvalonEngineWaitItem = Schema.Struct({
   title: Schema.String,
   /** What it is for or part of, by name: an invoice's client, a step's task. */
   of: Schema.optional(Schema.String),
-  /** The title is only its number, as an invoice's, and `of` is whom it is for: that heads its row. */
-  numbered: Schema.optional(Schema.Boolean),
+  /** The title is only its number, as an invoice's: whom it is for heads its row. */
+  for: Schema.optional(Schema.String),
   say: Schema.optional(Words),
   /** How much it waits for, when it is about money: what is still to pay, or owed. */
   amount: Schema.optional(AvalonSignedMoney),

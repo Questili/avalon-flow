@@ -33,7 +33,8 @@ import { restsOn } from "../world.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
-import { headedBy, standInOf } from "./titleFields.ts";
+import { headedBy } from "./headedBy.ts";
+import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
 

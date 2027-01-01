@@ -1,6 +1,10 @@
 // easeDraw.ts: a Space's pages as people come to them, new, in use and full, for `ease.ts` to measure.
 import { AVALON_DEFAULT_HOME_CURRENCY } from "@t3tools/contracts/avalonCurrency";
-import type { AvalonEngineListBlock, AvalonEnginePageView } from "@t3tools/contracts/avalonEngine";
+import type {
+  AvalonEngineFacts,
+  AvalonEngineListBlock,
+  AvalonEnginePageView,
+} from "@t3tools/contracts/avalonEngine";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 
@@ -37,6 +41,18 @@ export type Held = {
   readonly today: string;
   /** Which telling of which story a record comes from: what two tellings of one have alike says nothing. */
   readonly toldIn: ReadonlyMap<string, { readonly telling: number; readonly story: number }>;
+};
+/** As an agent knows its records: a bill by its number, which the apps head by whom it is for. */
+const byNumber = (view: AvalonEnginePageView): AvalonEnginePageView => {
+  const own = <A extends { readonly facts?: AvalonEngineFacts | undefined }>(part: A): A =>
+    part.facts?.headed === undefined
+      ? part
+      : { ...part, facts: { ...part.facts, headed: undefined } };
+  return {
+    ...view,
+    ...(view.about === undefined ? {} : { about: own(view.about) }),
+    blocks: view.blocks.map((one) => (one._tag === "list" ? own(one) : one)),
+  };
 };
 type Drawn = { readonly view: AvalonEnginePageView; readonly look: AvalonPageLook };
 
@@ -146,7 +162,7 @@ export function easeDrawing(
   });
   const page = (at: Held, who: Who, ask: Ask): Drawn | undefined => {
     const view = orNone(drawPage(drawing(at, who), { space: def.space, ...ask }));
-    return view && { view, look: spaceLook(view, context(at)) };
+    return view && { view, look: spaceLook(byNumber(view), context(at)) };
   };
   const adds = (at: Held, who: Who, kind: string) =>
     orNone(

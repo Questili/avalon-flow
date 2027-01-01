@@ -1619,14 +1619,14 @@ kinds:
       ]);
       const bills = (yield* waitingOn(rhea)).items.filter((item) => item.kind === "invoices");
       assert.sameDeepMembers(
-        bills.map(({ recordId, title, of, numbered }) => [
+        bills.map(({ recordId, title, of, for: whom }) => [
           recordId === wrote.find((one) => one.kind === "invoices")?.id,
           title.startsWith("INV/"),
           of,
-          numbered,
+          whom,
         ]),
         [
-          [true, true, "Invented Orbit", true],
+          [true, true, "Invented Orbit", "Invented Orbit"],
           [false, true, undefined, undefined],
         ],
       );

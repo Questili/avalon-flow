@@ -10,6 +10,7 @@ import { useGT, useMessages } from "gt-react-native";
 import type { ComponentProps } from "react";
 import { View } from "react-native";
 
+import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
@@ -19,7 +20,7 @@ import { Notice } from "../../../components/ui/Notice";
 import { Sheet } from "../../../components/ui/Sheet";
 import { SheetScrollView } from "../../../components/ui/SheetScrollView";
 import { AVALON_ACTION_ICONS } from "../components/avalonMenus";
-import { engineRowMoves, type EngineMove } from "./enginePage";
+import { engineRowMoves, engineWholeNumbers, type EngineMove } from "./enginePage";
 import type { EngineAnswer } from "./useEngineActs";
 
 const SHEET_CONTENT = { paddingHorizontal: 16, paddingTop: 16, gap: 20 } as const;
@@ -142,8 +143,11 @@ export function EngineMovesSheet(props: {
       </ListSection>
     );
   return (
-    <Sheet title={props.row.title} onClose={props.onClose}>
+    <Sheet title={props.row.title || props.row.row.title} onClose={props.onClose}>
       <SheetScrollView contentContainerStyle={SHEET_CONTENT}>
+        {props.row.number === null ? null : (
+          <Text className="px-4 text-foreground-muted">{engineWholeNumbers(props.row.number)}</Text>
+        )}
         {section(
           moves.filter((move) => !ends(move)),
           "default",

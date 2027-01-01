@@ -26,7 +26,7 @@ import { outlinesFor } from "../service/compose.ts";
 import { rightsOf } from "../service/rights.ts";
 import { heldToNothing, PRIVATE } from "../service/shapes.ts";
 import { spaceStore } from "../service/SpaceRecords.ts";
-import { aboutFields, headedBy } from "../service/titleFields.ts";
+import { aboutFields, headedBy } from "../service/headedBy.ts";
 import { kindWords } from "../service/words.ts";
 import * as Sight from "../sight.ts";
 import { fromSql, Query, SHOWN, type Lens, type Statement } from "../sql.ts";
@@ -52,8 +52,8 @@ export interface SpaceWaitItem {
   readonly title: string;
   /** What it is for or part of, when `readSpaceWaits` was asked and its reader may know. */
   readonly of?: string;
-  /** Its title is only its number, and `of` names whom it is for (`headedBy`). */
-  readonly numbered?: true;
+  /** Whom it is for, where its title is only its number (`headedBy`). */
+  readonly for?: string;
   /** Whoever it waits on: several for a role, whom only an owner is told, and others whether they are one. */
   readonly holders: ReadonlyArray<string>;
   /** Set when it waits on a role. */
@@ -659,7 +659,8 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         Omit<SpaceWaitItem, "title"> & {
           readonly titled: Titled;
           readonly about: ReadonlyArray<Titled>;
-          /** Where in `about` whom a numbered one is for stands. */
+          /** How many of `about` may say what it is for, and where whom a numbered one is for stands. */
+          readonly abouts: number;
           readonly headed: number;
         }
       > = [];
@@ -680,8 +681,11 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
             );
           const title = wordsOf(kind, nodeOf);
           const abouts = input.withAbout ? aboutFields(kind) : [];
-          const about = abouts.map(nodeOf);
-          const headed = abouts.indexOf(headedBy(room.c, kind)?.for ?? "");
+          const whom = input.withAbout ? headedBy(room.c, kind)?.for : undefined;
+          // After those that say what it is for, unless it is one of them.
+          const asks = whom === undefined || abouts.includes(whom) ? abouts : [...abouts, whom];
+          const about = asks.map(nodeOf);
+          const headed = whom === undefined ? -1 : asks.indexOf(whom);
           const { rows, mayHaveDay } = yield* rowsOver(room, who, moment, kind, wait, {
             title,
             about,
@@ -716,6 +720,7 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
                 : standing(due, moment, input.today, elsewhere)),
               titled: titledBy(kind, title, row),
               about: row.about.map((raw) => ({ raw, holds: "link" })),
+              abouts: abouts.length,
               headed: row.title === null ? -1 : headed,
             });
           }
@@ -727,14 +732,17 @@ export const readSpaceWaits = Effect.fn("SpaceWaits.read")(function* (input: {
         who,
         found.flatMap((one) => [one.titled, ...one.about]),
       );
-      return found.map(({ titled, about, headed, ...item }): SpaceWaitItem => {
+      return found.map(({ titled, about, abouts, headed, ...item }): SpaceWaitItem => {
         const named = about.map((one) => words(one, ""));
-        const at = named.findIndex((name) => name !== "" && name !== PRIVATE);
+        const isSaid = (name: string | undefined) =>
+          name !== undefined && name !== "" && name !== PRIVATE;
+        const of = named.slice(0, abouts).find(isSaid);
+        const whom = named[headed];
         return {
           ...item,
           title: words(titled, item.kindLabel),
-          ...(at < 0 ? {} : { of: named[at]! }),
-          ...(at < 0 || at !== headed ? {} : { numbered: true }),
+          ...(of === undefined ? {} : { of }),
+          ...(whom === undefined || !isSaid(whom) ? {} : { for: whom }),
         };
       });
     }),
@@ -879,7 +887,7 @@ export const readMySpaceWaits = Effect.fn("SpaceWaits.readMine")(function* (inpu
       wait: one.wait,
       title: one.title,
       ...(one.of === undefined ? {} : { of: one.of }),
-      ...(one.numbered === undefined ? {} : { numbered: one.numbered }),
+      ...(one.for === undefined ? {} : { for: one.for }),
       ...(one.say === undefined ? {} : { say: one.say }),
       ...(one.amount === undefined ? {} : { amount: one.amount }),
       ...(one.by === null ? {} : { by: one.by }),

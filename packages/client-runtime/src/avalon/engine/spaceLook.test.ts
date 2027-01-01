@@ -15,6 +15,7 @@ import {
   avalonGlance,
   avalonUnused,
   avalonListLook,
+  avalonRowName,
   avalonTabRow,
   spaceLook,
   type AvalonListLook,
@@ -333,11 +334,22 @@ describe("spaceLook", () => {
       title: "Nila Foods",
       spoken: expect.stringContaining(late!.title),
     });
+    // Right after its day: a long line is cut from the end, and two bills of one client differ by it.
     expect(look.rows[0]!.second.map((one) => one.text)).toEqual([
       "due 15 Dec",
-      "Overdue",
       late!.title,
+      "Overdue",
     ]);
+    expect(look.rows.map(avalonRowName)).toContain(`Nila Foods, ${late!.title}`);
+    // A draft has no number yet, and keeps the words it went by.
+    const draft = {
+      ...late!,
+      id: "invoices:98",
+      title: "Nila Foods · First half",
+      cells: { ...late!.cells, number: null },
+    };
+    const drafted = draw([...list!.rows, draft]).rows.at(-1)!;
+    expect([drafted.title, drafted.number]).toEqual(["Nila Foods · First half", null]);
     // Whom it is for may be closed to this reader, or not be said.
     expect(look.rows.at(-1)!.title).toBe(late!.title);
     expect(look.rows.at(-1)!.second.map((one) => one.text)).not.toContain(late!.title);

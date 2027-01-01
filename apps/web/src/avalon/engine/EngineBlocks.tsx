@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/act";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
+import { avalonRowName } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
 import type {
   AvalonEngineCard,
@@ -128,7 +129,7 @@ export function engineRowTick(row: AvalonRowLook, acts: EngineActs) {
       <AvalonTaskTick
         state={lead.on ? "done" : "open"}
         tick={!may ? null : was ? "reopen" : "done"}
-        title={row.title || row.row.title}
+        title={avalonRowName(row)}
         label={lead.run?.label}
         saving={ahead !== null || acts.busy === row.id}
         onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}

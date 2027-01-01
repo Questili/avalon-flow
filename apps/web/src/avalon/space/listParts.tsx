@@ -20,6 +20,8 @@ export interface RowSlots {
   readonly control?: (row: AvalonSpaceRow) => React.ReactNode;
   /** What the record is read by before its name, such as its time. */
   readonly before?: (row: AvalonSpaceRow) => React.ReactNode;
+  /** Its number, where its name may be another's too: a client with two bills. */
+  readonly number?: (row: AvalonSpaceRow) => string | null;
   /** The one coloured word: late, or nearly at a limit. */
   readonly said?: (
     row: AvalonSpaceRow,

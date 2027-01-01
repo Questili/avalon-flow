@@ -213,7 +213,7 @@ export function EngineWaits(
                     <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
                       {avalonSpaceWaitName(item).title}
                     </span>
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">
+                    <span className="line-clamp-2 min-w-0 text-xs text-muted-foreground wrap-anywhere">
                       {late === null ? null : (
                         <span className={cn("font-medium", AVALON_TASK_LEAD_TONE.late)}>
                           {late}

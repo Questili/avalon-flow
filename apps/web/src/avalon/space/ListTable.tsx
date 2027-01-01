@@ -129,6 +129,7 @@ export function ListTable(
               {group.rows.map((row) => {
                 const open = props.opener(row);
                 const said = props.slots?.said?.(row) ?? null;
+                const number = props.slots?.number?.(row) ?? null;
                 const control = props.slots?.control?.(row) ?? null;
                 const isQuiet = props.slots?.quiet?.(row) === true;
                 return (
@@ -199,6 +200,9 @@ export function ListTable(
                                   }}
                                 >
                                   {nameOf(props, row)}
+                                  {number === null ? null : (
+                                    <span className="sr-only">, {number}</span>
+                                  )}
                                   {said === null ? null : (
                                     <span
                                       className={cn(
