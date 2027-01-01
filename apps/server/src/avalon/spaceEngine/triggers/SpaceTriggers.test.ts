@@ -62,7 +62,7 @@ import { makeAvalonEngineHandlers } from "../service/rpcHandlers.ts";
 import * as SpaceEngine from "../service/SpaceEngine.ts";
 import { SpaceMany } from "../many/SpaceMany.ts";
 import { SpaceTransfer } from "../transfer/SpaceTransfer.ts";
-import { readBell } from "../../bell/bell.ts";
+import { markBellRead, readBell, tell } from "../../bell/bell.ts";
 import { makeSpaceAdjust } from "../adjust/service.ts";
 import { memoryDrafts } from "../build/drafts.ts";
 import * as SpaceTriggers from "./SpaceTriggers.ts";
@@ -1854,6 +1854,54 @@ describe("SpaceTriggers", () => {
       assert.deepStrictEqual(yield* bellOf(zoya), [
         "Crane · Equipment Loans · Chief couldn't take it up · Was due 25 Dec",
       ]);
+    }).pipe(Effect.provide(baseLayer)),
+  );
+
+  it.effect("what goes to a customer still goes when the teammate stopped reading", () =>
+    Effect.gen(function* () {
+      yield* seedCompany();
+      const triggers = yield* SpaceTriggers.SpaceTriggers;
+      const { wrote } = yield* writeLoan(rhea, true, [
+        { do: "add", kind: "loans", with: { item: "Crane", due: DAY_1, holder: zoya } },
+      ]);
+      const id = wrote[0]!.id;
+      const late = (days: number, action: Parameters<typeof triggers.create>[1]["action"]) =>
+        triggers.create(as(rhea), {
+          orgId,
+          space: "loans",
+          when: { _tag: "late", kind: "loans", days },
+          action,
+        });
+      const say = "Write to the customer that it is overdue.";
+      yield* late(2, { _tag: "agent_turn", agentId: lead, say });
+      const toZoya = yield* late(2, { _tag: "tell_person", personId: zoya });
+      yield* late(3, { _tag: "tell_person", personId: zoya });
+      yield* triggers.tickOrg(orgId);
+      for (const day of ["2026-12-22", "2026-12-23"]) {
+        yield* at(`${day}T10:30`);
+        const name = `wait:${day}:due=${DAY_1}`;
+        yield* tell({
+          orgId,
+          personId: zoya,
+          news: [
+            { id: name, about: id, title: "Crane", line: "Due", records: [id], wait: "waits" },
+          ],
+        });
+      }
+      yield* at("2026-12-24T10:00");
+      yield* triggers.tickOrg(orgId);
+      // On its day, in full: only the line to Zoya was left out.
+      const [event, ...more] = yield* queuedEvents();
+      assert.lengthOf(more, 0);
+      assert.include(yield* asItRuns(event), say);
+      assert.lengthOf(yield* toldTo(zoya), 2);
+      const { runs } = yield* triggers.runs(as(rhea), { orgId, triggerId: toZoya.triggerId });
+      assert.include(runs[0]!.summary, "Zoya hasn't read the last two reminders");
+
+      yield* markBellRead(orgId, zoya, Number.MAX_SAFE_INTEGER);
+      yield* at("2026-12-25T10:00");
+      yield* triggers.tickOrg(orgId);
+      assert.lengthOf(yield* toldTo(zoya), 3);
     }).pipe(Effect.provide(baseLayer)),
   );
 

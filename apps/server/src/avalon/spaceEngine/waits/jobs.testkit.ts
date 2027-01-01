@@ -6,7 +6,7 @@ import type { Cmd } from "../engine.ts";
 
 /**
  * An invented Space where jobs wait on people by their day, and asks wait at once with no day.
- * A hidden job is seen by owners only.
+ * A hidden job is seen by owners only. A lead may give a job to someone else; an asker may only add one.
  */
 const JOBS = `
 space: jobs
@@ -47,16 +47,20 @@ roles:
     asks: { see: "holder = me", show: [what, holder, stage], do: [finish] }
   crew:
     jobs: { see: "hidden = 'no'", show: [what, holder, due, stage], do: [finish] }
+  lead:
+    jobs: { see: "hidden = 'no'", show: [what, holder, due, stage], do: [add, edit, finish] }
+  asker:
+    jobs: { see: "hidden = 'no'", show: [what, holder, due, stage], do: [add, finish] }
 screens:
   home:
     open: { list: jobs, where: "stage = 'open'", show: [what, holder, due] }
 `;
 
-/** Puts the Jobs Space live. `roles` says who sees what: `hand` their own jobs, `crew` all. */
+/** Puts the Jobs Space live. `roles` says who sees what: `hand` their own jobs, the others all. */
 export const publishJobs = Effect.fn("test.publishJobs")(function* (
   orgId: AvalonOrgId,
   by: string,
-  roles: Readonly<Record<string, "hand" | "crew">> = {},
+  roles: Readonly<Record<string, "hand" | "crew" | "lead" | "asker">> = {},
 ) {
   const store = yield* spaceStore();
   const { definition } = yield* store.company(orgId);

@@ -32,6 +32,7 @@ import { reaches, storedLabels } from "../memory/sensitivity.ts";
 import { retiredOwnerChat } from "../lead/Retirement.ts";
 import { typedSql } from "../chat/keySent.ts";
 import { chasedItemStamps, stampNotice } from "../lead/OutsideContent.ts";
+import { stoppedFor, workdayOf } from "../pulse/unread.ts";
 
 const text = Schema.String.check(
   Schema.isTrimmed(),
@@ -198,6 +199,28 @@ const make = Effect.gen(function* () {
         resolution,
       });
   });
+  /**
+   * Of what is due to go to `person` today, what still does. The first always goes. The next ones
+   * keep to days they work, and stop once two went unread: the owner was told after the first.
+   */
+  const stillChased = Effect.fn("AvalonPings.stillChased")(
+    function* <C extends { readonly row: Row; readonly request: Request }>(
+      batch: ReadonlyArray<C>,
+      person: AvalonPersonId,
+      now: number,
+    ) {
+      const again = batch.find(({ row }) => row.first_day !== null)?.request;
+      if (again === undefined) return batch;
+      const workday = yield* workdayOf(again.orgId, person);
+      const stopped = yield* stoppedFor(again.orgId, person, now);
+      return batch.filter(
+        ({ row, request }) =>
+          row.first_day === null ||
+          (workday.works(now) && stopped(aboutChase(request.itemId)) === undefined),
+      );
+    },
+    Effect.provideService(SqlClient.SqlClient, sql),
+  );
   return AvalonPings.of({
     put: Effect.fn("AvalonPings.put")(function* (input, known) {
       const r = yield* decodeRequest(input).pipe(Effect.mapError(() => invalid));
@@ -541,11 +564,12 @@ const make = Effect.gen(function* () {
                 if (!sentToday.has(pingKey(r.person, r.itemId)))
                   batch.push({ ...candidate, escalatedAt });
               }
-              if (batch.length === 0) continue;
+              const sending = batch.length === 0 ? batch : yield* stillChased(batch, person, now);
+              if (sending.length === 0) continue;
               yield* tell({
                 orgId,
                 personId: person,
-                news: batch.map(({ request: r }) => ({
+                news: sending.map(({ request: r }) => ({
                   id: `${aboutChase(r.itemId)}:${day}`,
                   about: aboutChase(r.itemId),
                   title: "Follow-up",
@@ -556,11 +580,11 @@ const make = Effect.gen(function* () {
               const [last] = yield* sql<{ seq: number }>`SELECT last_seq AS seq FROM avalon_chats
                 WHERE org_id = ${orgId} AND chat_id = ${chatId}`;
               const seq = last?.seq ?? 0;
-              for (const { request: r, escalatedAt } of batch) {
+              for (const { request: r, escalatedAt } of sending) {
                 yield* sql`INSERT INTO avalon_ping_ledger (org_id, person, item_id, day, pinged_at, escalated_at) VALUES (${orgId}, ${r.person}, ${r.itemId}, ${day}, ${now}, ${escalatedAt}) ON CONFLICT DO NOTHING RETURNING item_id`;
                 sentToday.add(pingKey(r.person, r.itemId));
                 yield* sql`UPDATE avalon_ping_items SET first_day = COALESCE(first_day, ${day}), first_seq = COALESCE(first_seq, ${seq}),
-                  alone_seq = COALESCE(alone_seq, ${batch.length === 1 ? seq : null}) WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
+                  alone_seq = COALESCE(alone_seq, ${sending.length === 1 ? seq : null}) WHERE org_id = ${orgId} AND person = ${r.person} AND item_id = ${r.itemId}`;
               }
             }
           }),

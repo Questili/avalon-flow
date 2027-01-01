@@ -27,6 +27,7 @@ import { noticeHolder } from "./holderNotice.ts";
 import type { SenseContext } from "./senses/shared.ts";
 import { HOUR_MS } from "../durations.ts";
 import { markCounted, markTold, toldKeys, untold } from "./told.ts";
+import { stoppedFor } from "./unread.ts";
 
 /**
  * A person's own morning brief, written by Avalon Flow from live Spaces at the start of their day:
@@ -231,7 +232,10 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
         ? new Set<string>()
         : asideRecords({ holds: input.holds, personId, recordIds });
 
-    const activeNeeds = brief.needsYou.filter(({ item }) => !held.has(item.id));
+    const stopped = yield* stoppedFor(orgId, personId, at);
+    const activeNeeds = brief.needsYou.filter(
+      ({ item }) => !held.has(item.id) && stopped(item.id, item.by ?? item.asked) === undefined,
+    );
 
     const factOf = ({ item, line }: (typeof brief.needsYou)[number]): AvalonPulseFact => ({
       ...waitFact(item, at, zone, line),
@@ -241,7 +245,9 @@ export const morningPages = Effect.fn("AvalonPulse.morningPages")(function* (inp
     // What is due tomorrow is told once: here, or by the reminder if that went first.
     const tomorrow = addDays(day, 1);
     const coming = brief.comingUp
-      .filter(({ item }) => !held.has(item.id))
+      .filter(
+        ({ item }) => !held.has(item.id) && stopped(item.id, item.by ?? item.asked) === undefined,
+      )
       .map((one) => ({ ...one, fact: factOf(one) }));
     const heard = yield* toldKeys({
       orgId,

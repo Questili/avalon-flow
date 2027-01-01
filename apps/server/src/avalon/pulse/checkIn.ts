@@ -49,6 +49,7 @@ import { leftOpen, reservedByCheckIn, reserveLeft } from "./leftForCheckIn.ts";
 import { markMailLines, matchLines, outsideKey, type OutsideRead } from "./outside.ts";
 import { CHECK_IN_CAP } from "./prompt.ts";
 import { markTold, toldBy, untold } from "./told.ts";
+import { unreadCheckIn } from "./unread.ts";
 
 const sha = sha256Hex;
 
@@ -138,30 +139,6 @@ export const coveredToday = Effect.fn("AvalonPulse.coveredToday")(function* (inp
     : other === WEEKLY
       ? ("weekly" as const)
       : ("morning" as const);
-});
-
-/**
- * Whether `personId` has yet to read, in `chatId`, the last check-in `agentId` posted there: its
- * read mark is behind that post.
- */
-const unreadCheckIn = Effect.fn("AvalonPulse.unreadCheckIn")(function* (
-  orgId: AvalonOrgId,
-  agentId: AvalonAgentId,
-  personId: string,
-  chatId: string,
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const [row] = yield* sql<{ seq: number | null; read: number | null }>`SELECT
-      (SELECT MAX(m.seq) FROM avalon_messages m WHERE m.org_id = ${orgId} AND m.chat_id = ${chatId}
-        AND m.author_kind = 'agent' AND m.author_agent_id = ${agentId} AND m.status = 'posted'
-        AND m.posting_wakeup_id IN (SELECT e.wakeup_id FROM avalon_events e
-          WHERE e.org_id = ${orgId} AND e.agent_id = ${agentId} AND e.tag = 'pulse'
-            AND e.wakeup_id IS NOT NULL AND json_extract(e.json, '$.checkIn') IS NOT NULL)) AS seq,
-      (SELECT MAX(r.last_read_seq) FROM avalon_read_state r JOIN avalon_chat_members c
-        ON c.org_id = r.org_id AND c.member_id = r.member_id
-        WHERE r.org_id = ${orgId} AND r.chat_id = ${chatId} AND c.principal_kind = 'person'
-          AND c.person_id = ${personId} AND c.left_at IS NULL) AS read`;
-  return row?.seq != null && (row.read ?? 0) < row.seq;
 });
 
 /**

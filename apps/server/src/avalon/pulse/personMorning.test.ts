@@ -1,11 +1,16 @@
 import { assert, describe, it } from "@effect/vitest";
 import { AvalonAgentId, AvalonOrgId, AvalonPersonId } from "@t3tools/contracts/avalonChat";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 
+import { allTold } from "../bell/bell.testkit.ts";
+import { markBellRead, tell } from "../bell/bell.ts";
+import { AvalonChatService } from "../chat/AvalonChatServiceKey.ts";
 import * as Chat from "../chat/layer.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { makeMigratedSqliteLayer } from "../persistence/migratedSqlite.testkit.ts";
@@ -16,12 +21,14 @@ import {
   finishJob,
   publishJobs,
 } from "../spaceEngine/waits/jobs.testkit.ts";
+import { spaceStore } from "../spaceEngine/service/SpaceRecords.ts";
 import { sweepOrg } from "../spaceEngine/waits/sweep.ts";
 import * as AvalonSchedules from "../triggers/avalonSchedules.ts";
 import { newCompanyProfileJson } from "../work/companyProfile.ts";
 import * as CheckIns from "./checkIns.ts";
 import * as AvalonPulse from "./AvalonPulse.ts";
 import { morningDue, morningOf } from "./personMorning.ts";
+import { stoppedFor } from "./unread.ts";
 
 // Invented company, people and jobs only; nothing here reads a real database.
 const orgId = AvalonOrgId.make("org");
@@ -124,6 +131,17 @@ const toldDays = Effect.fn("test.toldDays")(function* (personId: AvalonPersonId)
   return rows.map((row) => row.key.slice("person-morning:".length));
 });
 
+/** They open every chat they are in and the bell. */
+const readsAll = Effect.fn("test.readsAll")(function* (personId: AvalonPersonId) {
+  const sql = yield* SqlClient.SqlClient;
+  const at = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+  yield* sql`INSERT INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+    SELECT m.org_id, m.chat_id, m.member_id, c.last_seq, ${at} FROM avalon_chat_members m
+      JOIN avalon_chats c ON c.chat_id = m.chat_id WHERE m.person_id = ${personId}
+    ON CONFLICT (chat_id, member_id) DO UPDATE SET last_read_seq = excluded.last_read_seq,
+      updated_at = excluded.updated_at`;
+  yield* markBellRead(orgId, personId, Number.MAX_SAFE_INTEGER);
+});
 const bodies = pagesTo(zoya).pipe(Effect.map((pages) => pages.map((page) => page.body)));
 
 describe("a teammate's morning message", () => {
@@ -162,7 +180,10 @@ describe("a teammate's morning message", () => {
         // Arjun has nothing, Dev sees nothing here, and Rhea's own agent has her check-in.
         for (const person of [arjun, dev, rhea]) assert.lengthOf(yield* pagesTo(person), 0, person);
         // The day before, on the day, once late, and again only at three days late.
-        for (const day of [2, 3, 4, 7, 8]) yield* tickAt(MONDAY + day * DAY);
+        for (const day of [2, 3, 4, 7, 8]) {
+          yield* tickAt(MONDAY + day * DAY);
+          yield* readsAll(zoya);
+        }
         const later = (yield* bodies).slice(1);
         assert.deepStrictEqual(
           later.map((body) => body.split("\n\n")[0]),
@@ -515,5 +536,132 @@ describe("a teammate's morning message", () => {
           wednesday - 30 * MINUTE,
         );
       }).pipe(Effect.provide(chatLayer)),
+  );
+});
+
+describe("a teammate who isn't reading", () => {
+  /** One day at 08:00, as the scheduler runs it: the pulse, then the reminders. */
+  const day = (offset: number) =>
+    tickAt(MONDAY + offset * DAY).pipe(
+      Effect.andThen(sweepOrg(orgId, MONDAY + offset * DAY)),
+      Effect.andThen(tickAt(MONDAY + offset * DAY + HOUR)),
+    );
+  /** How many things went to Zoya in all: pages and reminders. */
+  const sentToZoya = Effect.gen(function* () {
+    const bell = (yield* allTold).filter((line) => line.startsWith(`${zoya}:`));
+    return bell.length + (yield* bodies).length;
+  });
+
+  it.effect(
+    "gets two reminders, then whoever gave them the work is told once, until they read again",
+    () =>
+      Effect.gen(function* () {
+        yield* seed;
+        const sql = yield* SqlClient.SqlClient;
+        const store = yield* spaceStore();
+        yield* store.setRoles(orgId, { space: "jobs", person: arjun, roles: ["lead"], by: rhea });
+        yield* store.setRoles(orgId, { space: "jobs", person: dev, roles: ["asker"], by: rhea });
+        const tiles = yield* addJob(orgId, arjun, {
+          what: "Call the tile shop",
+          holder: zoya,
+          due: "2026-11-03",
+        });
+        yield* addJob(orgId, arjun, { what: "Send the swatches", holder: zoya, due: "2026-11-03" });
+        // Dev may not give it to anyone, so an owner hears of it.
+        yield* addJob(orgId, dev, { what: "Book the van", holder: zoya, due: "2026-11-03" });
+        yield* day(0);
+        yield* day(1);
+        const sent = yield* sentToZoya;
+        for (const person of [arjun, dev, rhea]) assert.lengthOf(yield* pagesTo(person), 0, person);
+
+        yield* day(2);
+        assert.strictEqual(yield* sentToZoya, sent);
+        assert.deepStrictEqual(yield* pagesTo(arjun), [
+          {
+            body: [
+              "Zoya hasn't read the last two reminders about these, so Avalon Flow stopped sending them:",
+              "",
+              "- Call the tile shop (Jobs) is past due (was due 3 Nov).",
+              "- Send the swatches (Jobs) is past due (was due 3 Nov).",
+              "",
+              "Open one to give it to someone else, set a new date or drop it, or say here what you want done. Their dates stay as they are, and reminders start again once Zoya is back.",
+            ].join("\n"),
+          },
+        ]);
+        assert.lengthOf(yield* pagesTo(dev), 0);
+        const [toRhea, ...more] = yield* pagesTo(rhea);
+        assert.lengthOf(more, 0);
+        assert.include(toRhea!.body, "Book the van");
+        assert.notInclude(toRhea!.body, "tile shop");
+
+        // Days go by: nothing more to Zoya, nothing said twice, and the job is as it was.
+        for (const offset of [3, 4, 7, 8]) yield* day(offset);
+        assert.strictEqual(yield* sentToZoya, sent);
+        assert.lengthOf(yield* pagesTo(arjun), 1);
+        assert.lengthOf(yield* pagesTo(rhea), 1);
+        const job = yield* store.record(orgId, { id: rhea, owner: true, roles: [] }, tiles);
+        assert.deepInclude(job!.cells, { due: "2026-11-03", holder: zoya });
+
+        // A new date is a new thing to remind Zoya of.
+        yield* editJob(orgId, arjun, tiles, { due: "2026-11-12" });
+        yield* day(9);
+        assert.strictEqual(yield* sentToZoya, sent + 1);
+
+        yield* readsAll(zoya);
+        yield* day(10);
+        assert.include((yield* bodies).at(-1)!, "Send the swatches");
+        assert.lengthOf(yield* sql`SELECT 1 FROM avalon_waiting`, 0);
+      }).pipe(Effect.provide(chatLayer)),
+  );
+
+  it.effect("isn't taken for quiet over a weekend or leave, nor once they answer", () =>
+    Effect.gen(function* () {
+      yield* seed;
+      const sql = yield* SqlClient.SqlClient;
+      const at = MONDAY + 14 * DAY;
+      const told = Effect.fnUntraced(function* (days: ReadonlyArray<number>) {
+        yield* sql`DELETE FROM avalon_bell`;
+        for (const offset of days) {
+          yield* TestClock.setTime(MONDAY + offset * DAY);
+          yield* tell({
+            orgId,
+            personId: zoya,
+            news: [
+              {
+                id: `wait:space_wait:jobs:jobs:1:waits:soon=2026-11-1${offset}`,
+                about: "jobs:1:waits",
+                title: "Tiles",
+                line: "Due",
+                records: ["jobs:1"],
+                wait: "waits",
+              },
+            ],
+          });
+        }
+        yield* sql`UPDATE avalon_bell SET news_id = seq || ':soon=2026-11-10'`;
+        return (yield* stoppedFor(orgId, zoya, at))("jobs:1", "2026-11-10") !== undefined;
+      });
+      assert.isTrue(yield* told([3, 4]));
+      // Two on one day are one; Saturday and Sunday are none.
+      assert.isFalse(yield* told([3, 3.1]));
+      assert.isFalse(yield* told([4, 5, 6]));
+      yield* sql`UPDATE avalon_people SET away_from = '2026-11-06', away_until = '2026-11-20'
+        WHERE person_id = ${zoya}`;
+      assert.isFalse(yield* told([3, 4]));
+      yield* sql`UPDATE avalon_people SET away_from = NULL, away_until = NULL`;
+      assert.isTrue(yield* told([3, 4]));
+      // Answering from a notification opens nothing, and still counts as being there.
+      yield* TestClock.setTime(MONDAY + 5 * DAY);
+      const chat = yield* AvalonChatService;
+      const { chatId } = yield* chat.createDirect(
+        { _tag: "person", orgId, personId: zoya },
+        { orgId, agentId: chief },
+      );
+      yield* chat.send(
+        { _tag: "person", orgId, personId: zoya },
+        { chatId, clientMessageId: "from-a-notification", body: "On it" },
+      );
+      assert.isUndefined((yield* stoppedFor(orgId, zoya, at))("jobs:1", "2026-11-10"));
+    }).pipe(Effect.provide(chatLayer)),
   );
 });

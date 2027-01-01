@@ -453,6 +453,24 @@ it.effect("a nudge the person declined is not repeated until the thing changes",
   }).pipe(Effect.provide(layer)),
 );
 
+it.effect("a third nudge about the same thing waits until the first two are read", () =>
+  Effect.gen(function* () {
+    const { sql } = yield* seedDecline();
+    assert.strictEqual(yield* nudgeFreight(tomorrow), "sent");
+    yield* chatLine({
+      id: "nudge-2",
+      to: zoya,
+      seq: 3,
+      at: tomorrow,
+      clientId: `send:pulse-nudge:${zoya}:2026-11-17`,
+    });
+    assert.include(yield* nudgeFreight(tomorrow + DAY), "Zoya hasn't read the last two reminders");
+    yield* sql`INSERT INTO avalon_read_state (org_id, chat_id, member_id, last_read_seq, updated_at)
+      VALUES (${orgId}, 'chat-zoya', 'member-zoya', 3, ${stamp})`;
+    assert.strictEqual(yield* nudgeFreight(tomorrow + DAY), "sent");
+  }).pipe(Effect.provide(layer)),
+);
+
 it.effect("in a turn others read, a nudge goes only about a fact every one of them sees", () =>
   Effect.gen(function* () {
     yield* seedDecline();

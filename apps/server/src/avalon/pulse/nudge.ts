@@ -18,6 +18,7 @@ import * as AvalonPulse from "./AvalonPulse.ts";
 import * as Reach from "../lead/Reach.ts";
 import { PRIVATE_HELD_WRITE } from "../connections/privateReach.ts";
 import { nudgeDeclined } from "./declines.ts";
+import { aboutFact, dueNamed, stoppedFor } from "./unread.ts";
 
 const refuse = (message: string) => new AvalonChatError({ reason: "not_allowed", message });
 
@@ -162,6 +163,10 @@ export const nudge = Effect.fn("AvalonPulse.nudge")(function* (input: {
     );
   if (recordId !== undefined && (yield* nudgeDeclined(orgId, recordId, personId, at)))
     return yield* declined();
+  if ((yield* stoppedFor(orgId, personId, at))(aboutFact(fact.key), dueNamed(fact.key)))
+    return yield* refuse(
+      `${person.name} hasn't read the last two reminders about this, so no more go to ${person.name} about it until ${person.name} is back. Avalon Flow tells whoever can move it on.`,
+    );
   const zone = validZone(person.timeZone) ?? (yield* ownerZone(orgId));
   // Counts against the day the nudge actually posts on their clock, so off-hours nudges never
   // consume tomorrow's slot.
