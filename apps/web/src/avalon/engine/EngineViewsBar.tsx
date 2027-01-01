@@ -29,6 +29,7 @@ import {
 } from "../../components/ui/menu";
 import { Switch } from "../../components/ui/switch";
 import { ACTION_ICONS } from "../avalonActionIcons";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 
 const DEFAULT_VIEW = "\u0000default";
 
@@ -73,6 +74,12 @@ export function EngineViewsMenu(props: {
     setShared(target?.shared ?? false);
     setDialogOpen(true);
   };
+
+  const edited = props.saved.find((one) => one.id === editingId);
+  const discard = useAvalonFormDiscard(
+    dialogOpen && name.trim() !== (edited?.name ?? "").trim(),
+    () => setDialogOpen(false),
+  );
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -212,7 +219,10 @@ export function EngineViewsMenu(props: {
         </MenuPopup>
       </Menu>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={(open) => (open ? setDialogOpen(true) : discard.close())}
+      >
         <DialogPopup className="max-w-md">
           <DialogHeader>
             <DialogTitle>{editingId === undefined ? gt`Save view` : gt`Update view`}</DialogTitle>
@@ -252,7 +262,7 @@ export function EngineViewsMenu(props: {
               ) : null}
             </DialogPanel>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+              <Button type="button" variant="outline" onClick={discard.close}>
                 {gt`Cancel`}
               </Button>
               <Button
@@ -264,6 +274,7 @@ export function EngineViewsMenu(props: {
               </Button>
             </DialogFooter>
           </form>
+          {discard.ask}
         </DialogPopup>
       </Dialog>
 

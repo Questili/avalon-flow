@@ -45,6 +45,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { usePreparedConnection } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
 import {
   AvalonSettingsEmpty,
@@ -312,14 +313,17 @@ function AvalonTasksKeyDialog(props: {
       );
   };
 
+  const discard = useAvalonFormDiscard(made === null && label.trim() !== "", props.onClose);
+
   return (
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) props.onClose();
+        if (!open && !busy) discard.close();
       }}
     >
       <DialogPopup className="max-w-lg">
+        {discard.ask}
         {made === null ? (
           <form
             className="contents"

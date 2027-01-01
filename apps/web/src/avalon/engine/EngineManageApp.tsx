@@ -12,7 +12,7 @@ import type {
 } from "@t3tools/contracts/avalonEngineSync";
 import { useGT, useMessages } from "gt-react";
 import { EllipsisIcon, PlusIcon, RefreshCwIcon, UnplugIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useEffectEvent, useId, useState } from "react";
 
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -111,6 +111,7 @@ function EngineApps(
         link={read.link}
         acts={acts}
         blocked={blocked}
+        onTyped={props.onTyped}
       />
     </>
   );
@@ -281,6 +282,7 @@ function AppLink(props: {
   readonly link: AvalonEngineAppLink | undefined;
   readonly acts: AvalonSyncActs;
   readonly blocked: boolean;
+  readonly onTyped?: ((typed: boolean) => void) | undefined;
 }) {
   const { link, acts, blocked } = props;
   const m = useMessages();
@@ -289,6 +291,12 @@ function AppLink(props: {
   const [url, setUrl] = useState(link?.url ?? "");
   const next = { name: name.trim(), url: url.trim() };
   const isSame = next.name === (link?.name ?? "") && next.url === (link?.url ?? "");
+  const reportTyped = useEffectEvent((next: boolean) => props.onTyped?.(next));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing sheet whether closing would lose a typed address
+  useEffect(() => {
+    reportTyped(!isSame);
+    return () => reportTyped(false);
+  }, [isSame]);
   return (
     <section className="flex flex-col gap-3" data-engine-app-link>
       <SpaceHeading title={m(COPY.link)} />

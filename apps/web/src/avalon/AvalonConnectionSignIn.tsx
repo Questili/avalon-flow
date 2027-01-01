@@ -53,6 +53,8 @@ export function OwnerClientSetup(props: {
   readonly service: AvalonOwnerClientService;
   readonly signInAddress: string;
   readonly disabled: boolean;
+  /** Whether closing now would lose what was typed here. */
+  readonly onTyped: (typed: boolean) => void;
   readonly onSave: (clientId: string, clientSecret: string) => Promise<string | null>;
 }) {
   const m = useMessages();
@@ -61,6 +63,13 @@ export function OwnerClientSetup(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const ids = { id: useId(), secret: useId() };
+  const typed = clientId.trim() !== "" || clientSecret.trim() !== "";
+  const reportTyped = useEffectEvent(props.onTyped);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- informs the enclosing dialog whether closing would lose these keys
+  useEffect(() => {
+    reportTyped(typed);
+    return () => reportTyped(false);
+  }, [typed]);
   const setup = AVALON_OWNER_CLIENT_SETUP[props.service];
   return (
     <div className="flex flex-col gap-3">

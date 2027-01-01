@@ -22,6 +22,7 @@ import {
 import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { useAtomCommand } from "../state/use-atom-command";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
 import type { AvalonProfileTarget } from "./avalonProfileState";
 
@@ -37,6 +38,8 @@ export function AvalonOwnerNameDialog(
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const displayName = name.trim();
+
+  const discard = useAvalonFormDiscard(displayName !== "", onDone);
 
   const save = async () => {
     if (busy || displayName === "") return;
@@ -59,7 +62,7 @@ export function AvalonOwnerNameDialog(
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) onDone();
+        if (!open && !busy) discard.close();
       }}
     >
       <DialogPopup className="max-w-sm">
@@ -99,6 +102,7 @@ export function AvalonOwnerNameDialog(
             </Button>
           </DialogFooter>
         </form>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

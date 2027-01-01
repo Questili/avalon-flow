@@ -27,6 +27,7 @@ import {
   SheetTitle,
 } from "../../components/ui/sheet";
 import { ACTION_ICONS } from "../avalonActionIcons";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import type { EngineManagePartProps } from "./engineHost";
 import { EngineExportPanel } from "./EngineExport";
 import { EngineImportPanel } from "./EngineImport";
@@ -76,8 +77,13 @@ export function EngineTransferSheets(
 ) {
   const gt = useGT();
   const { list, online, space, target, trigger } = props;
+  const [typed, setTyped] = useState(false);
+  const discard = useAvalonFormDiscard(typed, () => {
+    setTyped(false);
+    props.onClose();
+  });
   const onOpenChange = (open: boolean) => {
-    if (!open) props.onClose();
+    if (!open) discard.close();
   };
   return (
     <>
@@ -90,7 +96,7 @@ export function EngineTransferSheets(
             <SheetDescription>{gt`From an Excel or CSV file, a bank statement or cells you copied.`}</SheetDescription>
           </SheetHeader>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-8">
-            <EngineImportPanel target={target} space={space} online={online} />
+            <EngineImportPanel target={target} space={space} online={online} onTyped={setTyped} />
           </div>
         </SheetPopup>
       </Sheet>
@@ -107,6 +113,7 @@ export function EngineTransferSheets(
           </div>
         </SheetPopup>
       </Sheet>
+      {discard.ask}
     </>
   );
 }

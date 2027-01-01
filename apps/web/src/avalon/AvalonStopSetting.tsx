@@ -27,6 +27,7 @@ import {
   AvalonSettingsRow,
   AvalonSettingsSection,
 } from "./settings/AvalonSettingsLayout";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonHostKeptTarget, useAvalonHost } from "./useAvalonHost";
 import { useAvalonStop } from "./useAvalonStop";
 import type { AvalonWorkTarget } from "./useAvalonWork";
@@ -46,6 +47,7 @@ function StopSection(props: AvalonWorkTarget) {
   const [asking, setAsking] = useState(false);
   const [reason, setReason] = useState("");
   const reasonId = useId();
+  const discard = useAvalonFormDiscard(asking && reason.trim() !== "", () => setAsking(false));
   // A teammate is told in the chat instead; the host refuses them anyway.
   if (!canAct) return null;
   const ready = row._tag === "running" || row._tag === "stopped" ? row : null;
@@ -126,7 +128,10 @@ function StopSection(props: AvalonWorkTarget) {
           />
         </>
       )}
-      <AlertDialog open={asking} onOpenChange={setAsking}>
+      <AlertDialog
+        open={asking}
+        onOpenChange={(open) => (open ? setAsking(true) : discard.close())}
+      >
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{AVALON_STOP.ask.title}</AlertDialogTitle>
@@ -157,6 +162,7 @@ function StopSection(props: AvalonWorkTarget) {
               {AVALON_STOP.ask.confirm}
             </Button>
           </AlertDialogFooter>
+          {discard.ask}
         </AlertDialogPopup>
       </AlertDialog>
     </AvalonSettingsSection>

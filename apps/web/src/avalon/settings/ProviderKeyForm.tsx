@@ -9,6 +9,7 @@ import { Input } from "../../components/ui/input";
 import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { ensureLocalApi } from "../../localApi";
 import { serverEnvironment } from "../../state/server";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 
 export function ProviderKeyForm({
   provider,
@@ -32,6 +33,7 @@ export function ProviderKeyForm({
     settings.providerInstances[provider.instanceId],
   );
   const { configured, ready, key, url, setKey, setEndpoint, busy, error, run } = account;
+  const discard = useAvalonFormDiscard(account.typed, account.reset);
   return (
     <SettingsRow
       title={title ?? m(accountCopy.key)}
@@ -76,6 +78,7 @@ export function ProviderKeyForm({
             maxLength={2048}
             onChange={(event) => setEndpoint(event.target.value)}
           />
+          {discard.ask}
           {error ? (
             <p role="alert" className="text-xs text-destructive">
               {m(error)}

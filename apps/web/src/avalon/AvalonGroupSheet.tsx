@@ -57,6 +57,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { avalonClient } from "./avalonClient";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonPinSwitch } from "./AvalonPinSwitch";
 import { AvalonTaskChatFace } from "./AvalonWorkStateIcon";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
@@ -139,6 +140,9 @@ export function AvalonGroupSheet(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const [problemAt, setProblemAt] = useState<"top" | "answers">("top");
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const discard = useAvalonFormDiscard(name !== null && name.trim() !== title.trim(), () =>
+    setName(null),
+  );
   const muteId = useId();
   const nameId = useId();
 
@@ -210,7 +214,12 @@ export function AvalonGroupSheet(props: {
   };
 
   return (
-    <Sheet open={props.open} onOpenChange={props.onOpenChange}>
+    <Sheet
+      open={props.open}
+      onOpenChange={(open) =>
+        open ? props.onOpenChange(true) : discard.askThen(() => props.onOpenChange(false))
+      }
+    >
       <SheetPopup side="right">
         <SheetHeader>
           <div className="flex items-center gap-3 pe-8">
@@ -440,7 +449,7 @@ export function AvalonGroupSheet(props: {
                       size="sm"
                       variant="outline"
                       disabled={busy}
-                      onClick={() => setName(null)}
+                      onClick={discard.close}
                     >
                       Cancel
                     </Button>
@@ -450,6 +459,7 @@ export function AvalonGroupSheet(props: {
             </Section>
           ) : null}
         </div>
+        {discard.ask}
       </SheetPopup>
       <AlertDialog
         open={confirm !== null}

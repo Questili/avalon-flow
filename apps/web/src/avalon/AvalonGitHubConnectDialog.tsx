@@ -24,6 +24,7 @@ import { Input } from "../components/ui/input";
 import { Label } from "../components/ui/label";
 import { Skeleton } from "../components/ui/skeleton";
 import { writeTextToClipboard } from "../hooks/useCopyToClipboard";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 
 /** Getting a sign-in code: on its way, or why it didn't come. */
 export interface AvalonGitHubCode {
@@ -61,10 +62,10 @@ export function AvalonGitHubConnectDialog(props: {
     if (outcome.ok) setToken("");
     else setTokenProblem(outcome.problem);
   };
-  const close = () => {
+  const discard = useAvalonFormDiscard(step.step !== "done" && token.trim() !== "", () => {
     if (step.step === "code") void actions.cancel();
     props.onClose();
-  };
+  });
   const openGitHub = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
   const openOnly = (url: string) => (
     <Button
@@ -82,7 +83,7 @@ export function AvalonGitHubConnectDialog(props: {
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !sending) close();
+        if (!open && !sending) discard.close();
       }}
     >
       <DialogPopup className="max-w-lg">
@@ -206,11 +207,12 @@ export function AvalonGitHubConnectDialog(props: {
               {COPY.done}
             </Button>
           ) : (
-            <Button type="button" variant="outline" disabled={sending} onClick={close}>
+            <Button type="button" variant="outline" disabled={sending} onClick={discard.close}>
               {COPY.cancel}
             </Button>
           )}
         </DialogFooter>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

@@ -168,6 +168,7 @@ import { useAtomCommand } from "../state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AVALON_OPEN_DIALOG } from "./avalonFocus";
 import { avalonHookApp } from "./avalonHookApp";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonGroupSheet } from "./AvalonGroupSheet";
 import { avalonProfileRequestAtom } from "./avalonTeamForm";
 import { AvalonLeadSheet, type AvalonLeadAbout } from "./AvalonLeadSheet";
@@ -1068,7 +1069,9 @@ function AvalonChatFeed(props: {
   const runEditMessage = useAtomCommand(avalonClient.editMessage, { reportFailure: false });
   const runDeleteMessage = useAtomCommand(avalonClient.deleteMessage, { reportFailure: false });
   const [editingMessageId, setEditingMessageId] = useState<AvalonMessageId | null>(null);
-  const [editDrafts, setEditDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [editDrafts, setEditDrafts] = useState<
+    Readonly<Record<string, { readonly text: string; readonly posted: string }>>
+  >({});
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingMessage, setDeletingMessage] = useState<AvalonMessage | null>(null);
 
@@ -1080,6 +1083,15 @@ function AvalonChatFeed(props: {
       return next;
     });
   };
+  // A side panel or Settings opens over the chat, which stays with its edit.
+  const editDiscard = useAvalonFormDiscard(
+    Object.values(editDrafts).some(({ text, posted }) => text.trim() !== posted.trim()),
+    () => {
+      setEditDrafts({});
+      setEditingMessageId(null);
+    },
+    { staysOnPage: true },
+  );
 
   const saveMessageEdit = (messageId: AvalonMessageId, body: string) => {
     setSavingEdit(true);
@@ -1166,15 +1178,18 @@ function AvalonChatFeed(props: {
         editing={
           editingMessageId === message.messageId
             ? {
-                draft: editDrafts[message.messageId] ?? message.body,
+                draft: editDrafts[message.messageId]?.text ?? message.body,
                 onDraftChange: (next) =>
-                  setEditDrafts((current) => ({ ...current, [message.messageId]: next })),
+                  setEditDrafts((current) => ({
+                    ...current,
+                    [message.messageId]: {
+                      text: next,
+                      posted: current[message.messageId]?.posted ?? message.body,
+                    },
+                  })),
                 saving: savingEdit,
                 onSave: (body) => saveMessageEdit(message.messageId, body),
-                onCancel: () => {
-                  clearEditDraft(message.messageId);
-                  setEditingMessageId(null);
-                },
+                onCancel: editDiscard.close,
               }
             : null
         }
@@ -1615,6 +1630,7 @@ function AvalonChatFeed(props: {
         onConfirm={confirmDeleteMessage}
         onClose={() => setDeletingMessage(null)}
       />
+      {editDiscard.ask}
     </div>
   );
 }

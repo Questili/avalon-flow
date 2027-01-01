@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts/avalonSpace";
 import { useGT, useLocale } from "gt-react";
 import { ArrowUpRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -27,6 +27,7 @@ import {
 } from "../../components/ui/select";
 import { Textarea } from "../../components/ui/textarea";
 import { cn } from "../../lib/utils";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { EngineDayField } from "../engine/EngineDayField";
 import { toastAvalonDone } from "../avalonUndoToast";
 import type { FieldKit } from "./kit";
@@ -231,6 +232,14 @@ function TextEditor(props: {
   readonly onSave: (next: string, rev: number) => Promise<boolean>;
 }) {
   const [draft, setDraft] = useState<{ readonly text: string; readonly rev: number } | null>(null);
+  const typed = draft !== null && draft.text !== props.value;
+  const discard = useAvalonFormDiscard(typed && props.disabled !== true, () => setDraft(null));
+  const onEscape = (event: KeyboardEvent) => {
+    if (!typed) return setDraft(null);
+    event.preventDefault();
+    event.stopPropagation();
+    discard.close();
+  };
   const shared = {
     id: props.id,
     "aria-label": props.label,
@@ -238,6 +247,8 @@ function TextEditor(props: {
     disabled: props.disabled,
     value: draft?.text ?? props.value,
     onBlur: () => {
+      // The question takes the focus: what it asks about is not saved meanwhile.
+      if (discard.asking) return;
       if (draft === null || draft.text === props.value) {
         setDraft(null);
         return;
@@ -248,30 +259,37 @@ function TextEditor(props: {
     },
   };
   const onChange = (text: string) => setDraft((held) => ({ text, rev: held?.rev ?? props.rev }));
-  return props.multiline === true ? (
-    <Textarea
-      dir="auto"
-      unstyled
-      className="w-full"
-      {...shared}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setDraft(null);
-      }}
-    />
-  ) : (
-    <Input
-      type="text"
-      dir="auto"
-      unstyled
-      className="w-full"
-      {...shared}
-      onChange={(event) => onChange(event.target.value)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setDraft(null);
-        if (event.key === "Enter") event.currentTarget.blur();
-      }}
-    />
+  const field =
+    props.multiline === true ? (
+      <Textarea
+        dir="auto"
+        unstyled
+        className="w-full"
+        {...shared}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onEscape(event);
+        }}
+      />
+    ) : (
+      <Input
+        type="text"
+        dir="auto"
+        unstyled
+        className="w-full"
+        {...shared}
+        onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onEscape(event);
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+    );
+  return (
+    <>
+      {field}
+      {discard.asking ? discard.ask : null}
+    </>
   );
 }
 

@@ -77,6 +77,7 @@ import { openAvalonSettingsInstead, openAvalonSettingsOver } from "./avalonSetti
 import { avalonClient, refreshAvalonAgents } from "./avalonClient";
 import { AvalonAgentLook, AvalonAgentSection, AvalonAgentText } from "./AvalonLeadAccess";
 import { AvalonAgentInstructions } from "./AvalonAgentInstructions";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonAgentReach } from "./AvalonReach";
 import { avalonGroupFormAtom } from "./avalonGroupForm";
 import { avalonLeadFormAtom } from "./avalonLeadForm";
@@ -755,6 +756,12 @@ function AgentCharacter(props: {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
+  const from = parts === null ? (character?.body ?? "") : parts.own;
+  const discard = useAvalonFormDiscard(draft !== null && draft.trim() !== from.trim(), () => {
+    setDraft(null);
+    setProblem(null);
+  });
+
   const submit = async () => {
     if (draft === null || (parts === null && draft.trim() === "")) return;
     setBusy(true);
@@ -807,19 +814,11 @@ function AgentCharacter(props: {
           >
             Save character
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              setDraft(null);
-              setProblem(null);
-            }}
-          >
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={discard.close}>
             Cancel
           </Button>
         </div>
+        {discard.ask}
       </form>
     );
   const shown = (text: string) => (

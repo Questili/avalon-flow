@@ -247,7 +247,9 @@ function AvalonLeadDialog(props: { readonly target: AvalonLeadFormTarget }) {
                             ...props.target,
                             draft: { name, area, charter, intro, character, writeForMe },
                           });
-                          openAvalonAiAccounts(router.history, CLAUDE_INSTANCE);
+                          discard.leave(() =>
+                            openAvalonAiAccounts(router.history, CLAUDE_INSTANCE),
+                          );
                         }}
                       >
                         {m(noModel.signIn)}

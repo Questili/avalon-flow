@@ -43,7 +43,7 @@ import {
 } from "../../components/ui/sheet";
 import { Toggle, ToggleGroup } from "../../components/ui/toggle-group";
 import { ACTION_ICONS } from "../avalonActionIcons";
-import { useAvalonFormDiscard, useAvalonLeaveGuard } from "../AvalonFormDiscard";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
 import { EngineAdjust } from "./EngineAdjust";
 import type { EngineManagePartProps, EngineTotalsChoice } from "./engineHost";
@@ -99,19 +99,7 @@ export function EngineManageMenu(
   const [part, setPart] = useState<Part>("people");
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(false);
-  const pending = useRef<(() => void) | null>(null);
-  const discard = useAvalonFormDiscard(typed, () => {
-    setTyped(false);
-    const go = pending.current;
-    pending.current = null;
-    go?.();
-  });
-  const guard = useAvalonLeaveGuard(open && typed, () => setTyped(false));
-  const leave = (go: () => void) => {
-    if (!typed) return go();
-    pending.current = go;
-    discard.close();
-  };
+  const { ask, askThen: leave } = useAvalonFormDiscard(open && typed, () => setTyped(false));
   const managing = {
     ...props,
     space: managed,
@@ -322,8 +310,7 @@ export function EngineManageMenu(
           </SheetPopup>
         </Sheet>
       ) : null}
-      {discard.ask}
-      {guard}
+      {ask}
     </>
   );
 }

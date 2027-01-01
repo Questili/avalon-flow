@@ -8,9 +8,14 @@ import {
   type RefObject,
 } from "react";
 
-/** Answers whether the modal may close now: false keeps it open, as it was. */
-type AvalonCloseGuard = () => boolean | Promise<boolean>;
-const AvalonCloseGuardContext = createContext<((guard: AvalonCloseGuard | null) => void) | null>(
+interface AvalonCloseGuard {
+  /** Answers whether the modal may close now: false keeps it open, as it was. */
+  readonly ask: () => Promise<boolean>;
+  /** The modal is closing: this page asks nothing more on the way out. */
+  readonly release: () => void;
+}
+/** Registers a guard, and gives back what takes that one out again. */
+const AvalonCloseGuardContext = createContext<((guard: AvalonCloseGuard) => () => void) | null>(
   null,
 );
 
@@ -23,8 +28,7 @@ export function useAvalonModalCloseGuard(guard: AvalonCloseGuard | null) {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this page's guard with the modal that owns the close, and takes it back on unmount
   useEffect(() => {
     if (register === null || guard === null) return;
-    register(guard);
-    return () => register(null);
+    return register(guard);
   }, [register, guard]);
 }
 
@@ -36,13 +40,18 @@ export function useAvalonModalCloseGuardHost(
   popupRef: RefObject<HTMLElement | null>,
   setOpen: (open: boolean) => void,
 ) {
-  const guardRef = useRef<AvalonCloseGuard | null>(null);
-  const [register] = useState(() => (guard: AvalonCloseGuard | null) => {
-    guardRef.current = guard;
+  // A page can hold several editors: the last one typed in asks, and the others stay registered.
+  const guards = useRef<ReadonlyArray<AvalonCloseGuard>>([]);
+  const [register] = useState(() => (guard: AvalonCloseGuard) => {
+    guards.current = [...guards.current, guard];
+    return () => {
+      guards.current = guards.current.filter((one) => one !== guard);
+    };
   });
   const ask = (guard: AvalonCloseGuard) =>
-    void Promise.resolve(guard()).then((may) => {
+    void guard.ask().then((may) => {
       if (!may) return;
+      for (const one of guards.current) one.release();
       // As the modal's own close: blur first, so commit-on-blur rows keep what was typed.
       const focused = document.activeElement;
       if (focused instanceof HTMLElement && popupRef.current?.contains(focused)) focused.blur();
@@ -51,16 +60,16 @@ export function useAvalonModalCloseGuardHost(
   return {
     /** Esc or the close button: true when a page guards, after cancelling this close to ask. */
     holds: (details: { readonly cancel: () => void }) => {
-      const guard = guardRef.current;
-      if (guard === null) return false;
+      const guard = guards.current.at(-1);
+      if (guard === undefined) return false;
       details.cancel();
       ask(guard);
       return true;
     },
     /** A backdrop press: asks first when a page guards, otherwise closes. */
     close: () => {
-      const guard = guardRef.current;
-      if (guard === null) setOpen(false);
+      const guard = guards.current.at(-1);
+      if (guard === undefined) setOpen(false);
       else ask(guard);
     },
     provide: (children: ReactNode) => (

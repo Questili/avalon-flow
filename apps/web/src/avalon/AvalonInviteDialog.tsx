@@ -89,12 +89,11 @@ export function AvalonInviteDialog(props: {
   const [busy, setBusy] = useState(false);
   // Only the name form asks before closing; once the link is made there is nothing left to lose.
   const [typed, setTyped] = useState(false);
-  const { close, ask } = useAvalonFormDiscard(props.state.stage === "name" && typed, props.onClose);
+  const { close, ask, askThen } = useAvalonFormDiscard(
+    props.state.stage === "name" && typed,
+    props.onClose,
+  );
   const { history } = useRouter();
-  const toAiAccounts = useAvalonFormDiscard(typed, () => {
-    props.onClose();
-    openAvalonAiAccounts(history);
-  });
   return (
     <Dialog
       open
@@ -114,7 +113,7 @@ export function AvalonInviteDialog(props: {
             onMade={props.onMade}
             onTyped={setTyped}
             onClose={close}
-            onAiAccounts={toAiAccounts.close}
+            onAiAccounts={() => askThen(() => openAvalonAiAccounts(history))}
           />
         ) : (
           <InviteLink
@@ -130,7 +129,6 @@ export function AvalonInviteDialog(props: {
           />
         )}
         {ask}
-        {toAiAccounts.ask}
       </DialogPopup>
     </Dialog>
   );

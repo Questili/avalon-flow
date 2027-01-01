@@ -18,6 +18,7 @@ import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
 import { avalonSettingsAtIn } from "./avalonSettingsAddress";
 import { AvalonSettingsDialog } from "./settings/AvalonSettingsControls";
@@ -85,6 +86,11 @@ export function AvalonVisualHosts(props: {
     );
   };
 
+  const discard = useAvalonFormDiscard(open && draft.trim() !== "", () => {
+    setDraft("");
+    setOpen(false);
+  });
+
   const Chevron = advancedOpen ? ChevronUpIcon : ChevronDownIcon;
   return (
     <>
@@ -138,7 +144,7 @@ export function AvalonVisualHosts(props: {
           description={m(COPY.detail)}
           busy={busy}
           problem={problem}
-          onClose={() => setOpen(false)}
+          onClose={discard.close}
         >
           {hosts === null || hosts.length === 0 ? (
             <p className="text-sm text-muted-foreground">{m(COPY.none)}</p>
@@ -180,6 +186,7 @@ export function AvalonVisualHosts(props: {
               {m(COPY.add)}
             </Button>
           </form>
+          {discard.ask}
         </AvalonSettingsDialog>
       )}
     </>

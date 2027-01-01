@@ -185,6 +185,12 @@ export function useProviderAccount(
     busy: busy || installing,
     installing,
     installMessage: state?.message,
+    /** Something typed here isn't saved. */
+    typed: key.trim() !== "" || (endpoint !== null && endpoint.trim() !== account.baseUrl),
+    reset: () => {
+      setKey("");
+      setEndpoint(null);
+    },
     canSave: !invalid && !!key.trim() && !busy,
     error: invalid ?? (failed || installation?._tag === "Failure" ? accountCopy.failed : null),
   };

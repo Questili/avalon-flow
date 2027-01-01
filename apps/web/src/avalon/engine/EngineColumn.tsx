@@ -31,7 +31,7 @@ import {
 } from "../../components/ui/select";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
-import { useAvalonFormDiscard, useAvalonLeaveGuard } from "../AvalonFormDiscard";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { SPACE_HAIRLINE, SpaceHeading, SpaceRowSkeletons, SpaceSurface } from "../space/surfaces";
 import { useAvalonColumn } from "./engineColumnHooks";
 import { EngineDayField } from "./EngineDayField";
@@ -80,7 +80,6 @@ export function EngineColumn(props: {
     props.onClose();
   };
   const discard = useAvalonFormDiscard(hasDraft, leave);
-  const guard = useAvalonLeaveGuard(hasDraft, filling.drop);
   const boxes = () => [...(list.current?.querySelectorAll<HTMLElement>("[data-column-box]") ?? [])];
   const go = (from: EventTarget & HTMLElement, by: number) => {
     const all = boxes();
@@ -206,7 +205,6 @@ export function EngineColumn(props: {
         </>
       )}
       {discard.ask}
-      {guard}
     </section>
   );
 }

@@ -53,6 +53,7 @@ import {
 } from "../AvalonComposerAttachments";
 import { AvalonMentionUnclear } from "../AvalonComposerNotice";
 import { avalonKeepFocus } from "../avalonFocus";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { AvalonMessageAttachments } from "../AvalonMessageAttachments";
 import { useAvalonOpenChat } from "../useAvalonOpenChat";
 import type { AvalonRecordStream } from "@t3tools/client-runtime/avalon/engine/stream";
@@ -449,16 +450,22 @@ export function EngineTalkDialog(props: {
   const selected =
     props.agents.find((agent) => agent.agentId === picked) ?? props.agents[0] ?? null;
 
+  const discard = useAvalonFormDiscard(props.open && message.trim() !== "", () => {
+    setMessage("");
+    props.onClose();
+  });
+
   const start = async () => {
     if (selected === null || props.talking) return;
     const result = await props.onTalk(selected.agentId, message);
     if (result === null) return;
+    setMessage("");
     props.onClose();
     openChat(props.host.target.environmentId, props.host.target.orgId, result.chatId);
   };
 
   return (
-    <Dialog open={props.open} onOpenChange={(open) => !open && props.onClose()}>
+    <Dialog open={props.open} onOpenChange={(open) => !open && discard.close()}>
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>{m(AVALON_ENGINE_NOTES_COPY.talk)}</DialogTitle>
@@ -506,7 +513,7 @@ export function EngineTalkDialog(props: {
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button type="button" variant="outline" disabled={props.talking} onClick={props.onClose}>
+          <Button type="button" variant="outline" disabled={props.talking} onClick={discard.close}>
             {gt`Cancel`}
           </Button>
           <Button

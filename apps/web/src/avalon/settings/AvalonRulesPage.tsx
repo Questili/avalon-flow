@@ -33,7 +33,7 @@ import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonConfirm } from "../AvalonConfirm";
 import { AvalonGuideLink } from "../AvalonGuideLink";
-import { useAvalonLeaveGuard } from "../AvalonFormDiscard";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { useNowMinuteMs } from "../useAvalonClock";
 import { avalonClient } from "../avalonClient";
 import { AvalonGateView } from "../AvalonWorkParts";
@@ -95,7 +95,7 @@ function AvalonRulesBody({ environmentId, orgId }: AvalonSettingsTarget) {
   const view = read === null ? null : avalonRulesView(read, edits, { now, me: myName });
   const dirty = view?.dirty === true;
   // Leaving with unsaved rules, by Settings' own menu, its close, a link or the tab, asks first.
-  const leaveAsk = useAvalonLeaveGuard(dirty);
+  const { ask: leaveAsk } = useAvalonFormDiscard(dirty);
 
   if (read === null || view === null) {
     const problem = AsyncResult.isFailure(result)

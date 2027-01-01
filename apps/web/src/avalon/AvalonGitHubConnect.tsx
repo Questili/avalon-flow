@@ -59,6 +59,7 @@ import { Switch } from "../components/ui/switch";
 import { useAtomCommand } from "../state/use-atom-command";
 import { AvalonConfirm } from "./AvalonConfirm";
 import { AvalonConnectionIcon } from "./AvalonConnectionIcon";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { avalonClient } from "./avalonClient";
 import { AvalonGitHubConnectDialog, type AvalonGitHubCode } from "./AvalonGitHubConnectDialog";
 import {
@@ -725,8 +726,9 @@ function CreateAppDialog(props: {
   const [name, setName] = useState<string | null>(null);
   const nameId = useId();
   const shown = name ?? started?.name ?? "";
+  const discard = useAvalonFormDiscard(name !== null && name !== started?.name, props.onClose);
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : props.onClose())}>
+    <Dialog open onOpenChange={(open) => (open ? undefined : discard.close())}>
       <DialogPopup className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{SETUP.create}</DialogTitle>
@@ -755,7 +757,7 @@ function CreateAppDialog(props: {
           </div>
         </DialogPanel>
         <DialogFooter>
-          <Button type="button" variant="outline" onClick={props.onClose}>
+          <Button type="button" variant="outline" onClick={discard.close}>
             {COPY.cancel}
           </Button>
           {started === null ? null : (
@@ -773,6 +775,7 @@ function CreateAppDialog(props: {
             </Button>
           )}
         </DialogFooter>
+        {discard.ask}
       </DialogPopup>
     </Dialog>
   );

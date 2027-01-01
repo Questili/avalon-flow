@@ -23,7 +23,7 @@ import type { AvalonEngineCard, AvalonEnginePublishCard } from "@t3tools/contrac
 import { AVALON_READY_MADE_COPY } from "@t3tools/client-runtime/avalon/engine/readyMade";
 import { useRouter } from "@tanstack/react-router";
 import { useMessages } from "gt-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Dialog,
@@ -37,6 +37,7 @@ import { EngineNewerOffer } from "./EngineNewerReady";
 import { toastManager } from "../../components/ui/toast";
 import { openAvalonSettings } from "../avalonSettingsAddress";
 import { AvalonConfirm } from "../AvalonConfirm";
+import { useAvalonModalCloseGuardHost } from "../AvalonRouteModalGuard";
 import { toastAvalonUndo } from "../avalonUndoToast";
 import type { AvalonWorkTarget } from "../useAvalonWork";
 import { useAvalonEngineNewer, useAvalonEngineRestore } from "./avalonEngineGovernHooks";
@@ -90,18 +91,21 @@ export function EngineChange(props: EngineChangeProps) {
   ) : (
     <EngineChangeCard {...props} made={made === "offer" ? 0 : made} update={update} />
   );
+  const popup = useRef<HTMLDivElement>(null);
+  const guard = useAvalonModalCloseGuardHost(popup, (open) => open || props.onClose());
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open && !update.busy) props.onClose();
+      onOpenChange={(open, details) => {
+        if (open || update.busy || guard.holds(details)) return;
+        props.onClose();
       }}
     >
-      <DialogPopup showCloseButton={!update.busy}>
+      <DialogPopup ref={popup} showCloseButton={!update.busy}>
         <DialogHeader>
           <DialogTitle className="me-7">{title}</DialogTitle>
         </DialogHeader>
-        <DialogPanel>{content}</DialogPanel>
+        <DialogPanel>{guard.provide(content)}</DialogPanel>
       </DialogPopup>
     </Dialog>
   );

@@ -21,6 +21,7 @@ import { Skeleton } from "../components/ui/skeleton";
 import { Textarea } from "../components/ui/textarea";
 import { useAtomCommand } from "../state/use-atom-command";
 import { avalonClient } from "./avalonClient";
+import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { AvalonAgentSection, AvalonAgentText } from "./AvalonLeadAccess";
 
 /**
@@ -47,6 +48,10 @@ export function AvalonAgentInstructions(props: {
   const [problem, setProblem] = useState<string | null>(null);
   const body = loaded?.body ?? "";
   const over = draft !== null && draft.trim().length > AVALON_AGENT_INSTRUCTIONS_MAX;
+  const discard = useAvalonFormDiscard(draft !== null && draft.trim() !== body.trim(), () => {
+    setDraft(null);
+    setProblem(null);
+  });
 
   const write = async (text: string) => {
     setBusy(true);
@@ -128,10 +133,7 @@ export function AvalonAgentInstructions(props: {
               size="sm"
               variant="outline"
               disabled={busy}
-              onClick={() => {
-                setDraft(null);
-                setProblem(null);
-              }}
+              onClick={discard.close}
             >
               {AVALON_AGENT_PAGE.cancel}
             </Button>
@@ -149,6 +151,7 @@ export function AvalonAgentInstructions(props: {
           {problem}
         </p>
       )}
+      {discard.ask}
     </AvalonAgentSection>
   );
 }

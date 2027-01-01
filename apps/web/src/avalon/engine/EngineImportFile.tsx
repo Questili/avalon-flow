@@ -21,6 +21,7 @@ import {
 } from "../../components/ui/sheet";
 import { Spinner } from "../../components/ui/spinner";
 import { AVALON_ENGINE_PATH } from "../avalonPlaceSearch";
+import { useAvalonFormDiscard } from "../AvalonFormDiscard";
 import { AvalonLoadFailed } from "../AvalonWorkParts";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { EngineImportPanel } from "./EngineImport";
@@ -58,21 +59,25 @@ function EngineImportFileSheet(props: { readonly request: AvalonImportFileReques
   });
   const places = spaces._tag === "ready" ? avalonImportPlaces(spaces.value.spaces) : null;
   const chosen = into?.space.kinds.find((one) => one.kind === into.kind)?.many;
-  const open = (space: string) => {
-    closeAvalonImportFile();
-    void navigate({
-      to: AVALON_ENGINE_PATH,
-      params: { environmentId: target.environmentId, orgId: target.orgId, space },
+  const [typed, setTyped] = useState(false);
+  const discard = useAvalonFormDiscard(typed, () => setTyped(false));
+  const open = (space: string) =>
+    discard.askThen(() => {
+      closeAvalonImportFile();
+      void navigate({
+        to: AVALON_ENGINE_PATH,
+        params: { environmentId: target.environmentId, orgId: target.orgId, space },
+      });
     });
-  };
   return (
     <Sheet
       open
       onOpenChange={(next) => {
-        if (!next) closeAvalonImportFile();
+        if (!next) discard.askThen(closeAvalonImportFile);
       }}
     >
       <SheetPopup side="right" className="sm:max-w-2xl">
+        {discard.ask}
         <SheetHeader>
           <SheetTitle className="me-8 wrap-anywhere">
             {chosen === undefined
@@ -87,7 +92,11 @@ function EngineImportFileSheet(props: { readonly request: AvalonImportFileReques
           {into !== null ? (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <Button size="sm" variant="ghost" onClick={() => setInto(null)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => discard.askThen(() => setInto(null))}
+                >
                   <ArrowLeftIcon className="rtl:rotate-180" />
                   {gt`Choose another place`}
                 </Button>
@@ -102,6 +111,7 @@ function EngineImportFileSheet(props: { readonly request: AvalonImportFileReques
                 kind={into.kind}
                 given={file}
                 online={online}
+                onTyped={setTyped}
               />
             </>
           ) : spaces._tag === "failed" ? (

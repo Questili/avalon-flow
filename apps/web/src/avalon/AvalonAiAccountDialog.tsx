@@ -3,7 +3,7 @@ import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { AVALON_MODEL_COST } from "@t3tools/client-runtime/avalon/avalonModelCost";
 import type { EnvironmentPresentation } from "../state/environments";
 import { useGT, useMessages } from "gt-react";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { ProviderAuthenticationSection } from "../components/settings/ProviderAuthenticationSection";
 import { SettingsGroup } from "../components/settings/SettingsGroup";
@@ -17,6 +17,7 @@ import {
 } from "../components/ui/dialog";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironment } from "../state/environments";
+import { useAvalonModalCloseGuardHost } from "./AvalonRouteModalGuard";
 import { avalonAiAccountsAtom } from "./avalonNavSpaces";
 import { avalonAiAccountName, useAvalonAiAccounts } from "./settings/AvalonProvidersPage";
 import { useAvalonAgentModels } from "./useAvalonAgentModels";
@@ -43,9 +44,16 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
   useEffect(() => {
     if (connected) close();
   }, [connected]);
+  const popup = useRef<HTMLDivElement>(null);
+  const guard = useAvalonModalCloseGuardHost(popup, (open) => open || close());
   return (
-    <Dialog open onOpenChange={(open) => (open ? undefined : close())}>
-      <DialogPopup className="max-w-md" data-avalon-ai-accounts="">
+    <Dialog
+      open
+      onOpenChange={(open, details) => {
+        if (!open && !guard.holds(details)) close();
+      }}
+    >
+      <DialogPopup ref={popup} className="max-w-md" data-avalon-ai-accounts="">
         <DialogHeader>
           <DialogTitle>{m(AVALON_CONNECT_AI.action)}</DialogTitle>
           {loaded ? (
@@ -61,17 +69,19 @@ function AiAccounts({ environment }: { readonly environment: EnvironmentPresenta
             <p className="mb-3 text-xs text-muted-foreground">{m(AVALON_MODEL_COST.signIns)}</p>
           ) : null}
           <SettingsGroup variant="plain" className="-mx-3 sm:-mx-4">
-            {ready.map((provider) => (
-              <ProviderAuthenticationSection
-                key={provider.instanceId}
-                title={avalonAiAccountName(provider)}
-                environmentId={environmentId}
-                environmentLabel={environment.label}
-                instanceId={provider.instanceId}
-                provider={provider}
-                readOnly={readOnly}
-              />
-            ))}
+            {guard.provide(
+              ready.map((provider) => (
+                <ProviderAuthenticationSection
+                  key={provider.instanceId}
+                  title={avalonAiAccountName(provider)}
+                  environmentId={environmentId}
+                  environmentLabel={environment.label}
+                  instanceId={provider.instanceId}
+                  provider={provider}
+                  readOnly={readOnly}
+                />
+              )),
+            )}
           </SettingsGroup>
         </DialogPanel>
       </DialogPopup>
