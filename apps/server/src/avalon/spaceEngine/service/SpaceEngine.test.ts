@@ -756,6 +756,58 @@ screens:
     }).pipe(Effect.provide(layer)),
   );
 
+  it.effect(
+    "an invoice partly paid shows the same amounts on its project's page as its client's",
+    () =>
+      Effect.gen(function* () {
+        const { client, app } = yield* seed;
+        const engine = yield* SpaceEngine.SpaceEngine;
+        const rupees = (minor: number) => ({ minor, currency: "INR" });
+        const made = yield* act("rhea", [
+          {
+            do: "add",
+            kind: "invoices",
+            as: "inv",
+            with: { what: "Retainer", client, project: app, typed_total: rupees(4_720_000) },
+          },
+        ]);
+        const inv = idOf(made, "inv");
+        yield* act("rhea", [
+          { do: "move", id: inv, by: "issue", with: { issued: TODAY } },
+          {
+            do: "add",
+            kind: "payments",
+            with: {
+              invoice: inv,
+              how: "money received",
+              amount: rupees(2_000_000),
+              paid_on: TODAY,
+            },
+          },
+        ]);
+        const amounts = (space: string, record: string) =>
+          Effect.map(engine.page(as("rhea"), { orgId, space, record }), ({ blocks }) =>
+            blocks.flatMap((block) =>
+              block._tag !== "list" || block.kind !== "invoices"
+                ? []
+                : block.rows.map(({ cells }) =>
+                    block.columns
+                      .filter((column) => column.type._tag === "money")
+                      .map(({ name }) => [name, cells[name]]),
+                  ),
+            ),
+          );
+        const shown = [
+          [
+            ["total", { _tag: "money" as const, amounts: [rupees(4_720_000)] }],
+            ["owed", { _tag: "money" as const, amounts: [rupees(2_720_000)] }],
+          ],
+        ];
+        assert.deepEqual(yield* amounts("projects", app), shown);
+        assert.deepEqual(yield* amounts("clients", client), shown);
+      }).pipe(Effect.provide(layer)),
+  );
+
   it.effect("a project lead can draft bills without taking terms from a hidden client", () =>
     Effect.gen(function* () {
       const { client, app } = yield* seed;
@@ -2860,6 +2912,19 @@ it.effect("taking back a payment takes its bank matches along, or changes nothin
       match("second", { money_in: at("paid") }),
       match("rent", { money_out: at("rented") }),
     ]);
+    // The question before it goes names the amount and who it was from; a list sends for that.
+    const removes = (view: AvalonEnginePageView, kind: string) =>
+      [
+        ...(view.about?.can ?? []),
+        ...view.blocks.flatMap((block) => (block._tag === "list" ? block.can : [])),
+      ].find((can) => can.id === "reverse" && can.kind === kind)?.removes;
+    assert.deepEqual(removes(yield* page("rhea", "invoices", at("inv")), "payments"), {});
+    assert.deepEqual(removes(yield* page("rhea", "invoices", at("paid")), "payments"), {
+      what: "₹1,000, HIDDEN Lumen",
+    });
+    assert.deepEqual(removes(yield* page("rhea", "spending", at("rented")), "money_out"), {
+      what: "₹500, Rent",
+    });
     const reverse = [{ do: "reverse" as const, id: at("paid") }];
     const gone = yield* act("dev", reverse, "take-back");
     assert.include(gone, { _tag: "done", also });
