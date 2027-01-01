@@ -863,6 +863,13 @@ export function avalonDocEditOutcome(
   };
 }
 
+/** Whether the host said yes or no: a text it refused was never written. */
+const answered = (result: AtomCommandResult<AvalonDocDetail, unknown>) => {
+  if (AsyncResult.isSuccess(result)) return true;
+  const error = squashAtomCommandFailure(result);
+  return isAvalonChatError(error) && error.reason !== "unavailable";
+};
+
 /**
  * Saves one opened section, however often Save is pressed. When an answer is lost the host may have
  * written that text, which makes the next save, with more typed, look like someone else's change. So
@@ -885,17 +892,18 @@ export function createAvalonDocEditSaver(
   ): Promise<AvalonDocEditOutcome> => {
     const attempt = async () => {
       const input = avalonDocEditInput(orgId, base, text, clientRequestId);
-      const outcome = avalonDocEditOutcome(await send(input));
-      if (outcome._tag === "refused" && !outcome.moved) unanswered = [input, ...unanswered];
-      return outcome;
+      const result = await send(input);
+      if (!answered(result)) unanswered = [input, ...unanswered];
+      return avalonDocEditOutcome(result);
     };
     const outcome = await attempt();
     if (outcome._tag === "saved" || !outcome.moved) return outcome;
     for (const sent of unanswered) {
-      const earlier = avalonDocEditOutcome(await send(sent));
+      const result = await send(sent);
+      const earlier = avalonDocEditOutcome(result);
       if (earlier._tag === "refused") {
         // Still unheard: keep it, so the next press asks again instead of blaming someone.
-        if (!earlier.moved) return earlier;
+        if (!answered(result)) return earlier;
         continue;
       }
       const mine = avalonDocEditOpen(earlier.doc, opened.section);

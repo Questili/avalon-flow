@@ -10,11 +10,7 @@ import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AVALON_RETRY,
-  AVALON_CHECK_CONNECTION,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { FileDiff } from "@pierre/diffs/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -743,14 +739,11 @@ function AvalonDocChanges(
     return <AvalonWorkNotice title={AVALON_DOCS.changesFailed} detail={AVALON_DOCS.versionGone} />;
   if (state._tag !== "ready")
     return (
-      <AvalonWorkNotice
-        title={AVALON_DOCS.changesFailed}
-        detail={m(AVALON_CHECK_CONNECTION)}
-        action={
-          <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(atom)}>
-            {m(AVALON_RETRY)}
-          </Button>
-        }
+      <AvalonLoadFailed
+        className="mx-auto w-full max-w-3xl px-6 pt-8"
+        what={AVALON_DOCS.changesFailed}
+        cause={state.cause}
+        onRetry={() => appAtomRegistry.refresh(atom)}
       />
     );
   const diff = state.value;

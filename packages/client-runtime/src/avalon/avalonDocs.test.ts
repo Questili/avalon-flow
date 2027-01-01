@@ -735,6 +735,20 @@ describe("createAvalonDocEditSaver", () => {
     expect(await second("## Pricing\n\n11, from May", after.send)).toMatchObject({ moved: true });
     expect(after.versions.at(-1)).toBe("## Pricing\n\n20");
   });
+
+  it("says the section changed, not why an earlier text was refused", async () => {
+    const on = host("## Pricing\n\n10");
+    const save = opening(on);
+    const refused = async () =>
+      AsyncResult.failure(
+        Cause.fail(new AvalonChatError({ reason: "invalid_state", message: "Keep the heading." })),
+      );
+    expect(await save("10", refused)).toMatchObject({ text: "Keep the heading.", moved: false });
+    on.versions.push("## Pricing\n\n20");
+    expect(
+      await save("## Pricing\n\n11", (input) => (input.text === "10" ? refused() : on.send(input))),
+    ).toMatchObject({ _tag: "refused", moved: true });
+  });
 });
 
 describe("avalonDocState", () => {

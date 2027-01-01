@@ -106,7 +106,7 @@
   "packages/client-runtime/src/avalon/avalonDeferralPresentation.ts": 33,
   "packages/client-runtime/src/avalon/avalonDevice.ts": 1,
   "packages/client-runtime/src/avalon/avalonDevices.ts": 10,
-  "packages/client-runtime/src/avalon/avalonDocs.ts": 35,
+  "packages/client-runtime/src/avalon/avalonDocs.ts": 34,
   "packages/client-runtime/src/avalon/avalonGitHub.ts": 72,
   "packages/client-runtime/src/avalon/avalonGroups.ts": 1,
   "packages/client-runtime/src/avalon/avalonHost.ts": 1,
