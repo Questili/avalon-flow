@@ -13,7 +13,11 @@ import {
   AvalonWidgetId,
   type AvalonWidget,
 } from "@t3tools/contracts/avalonChat";
-import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
+import {
+  type AvalonEvent,
+  type AvalonEventId,
+  AvalonMemoryItemId,
+} from "@t3tools/contracts/avalonLead";
 import { STORED_ID } from "@t3tools/contracts/avalonStoredIds";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -24,6 +28,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -43,6 +48,10 @@ import * as ConnectionSecrets from "../connections/ConnectionSecrets.ts";
 import { layer as connectionsLayer } from "../connections/ConnectionsService.ts";
 import { guarded } from "../connections/EgressGuard.ts";
 import * as McpGateway from "../connections/McpGateway.ts";
+import { sectionsOf } from "../docs/docBody.ts";
+import * as Docs from "../docs/docs.ts";
+import * as OwnerDocs from "../docs/ownerDocs.ts";
+import * as AvalonFiles from "../files/AvalonFiles.ts";
 import { withFixtureClock } from "../fixtureClock.testkit.ts";
 import { layer as docRendererLayer } from "../gendocs/render.ts";
 import { AvalonToolchain } from "../gendocs/toolchain.ts";
@@ -61,6 +70,7 @@ import {
   storedStamp,
   webAddressForFetch,
 } from "../lead/OutsideContent.ts";
+import { storedWebFileFinder } from "../lead/outsideLabels.ts";
 import { outsideIndexRef } from "../memory/buildIndex.ts";
 import * as Memory from "../memory/Memory.ts";
 import * as MemoryCache from "../memory/MemoryCache.ts";
@@ -113,6 +123,15 @@ const readScope = {
   },
 };
 
+/** What the message that starts a turn says, and which agent it wakes. */
+interface TurnOptions {
+  readonly body?: string;
+  readonly as?: { readonly agentId: AvalonAgentId; readonly threadId: ThreadId };
+}
+
+const decodeWrite = Schema.decodeUnknownEffect(LeadMemory.WriteInput);
+const decodeDefer = Schema.decodeUnknownEffect(LeadMemory.DeferInput);
+
 const withCardDecisionEnv = <A, E, R>(
   fn: (ctx: {
     readonly sql: SqlClient.SqlClient;
@@ -127,6 +146,7 @@ const withCardDecisionEnv = <A, E, R>(
       id: string,
       who: typeof ownerPerson | typeof teammatePerson,
       chatId: AvalonChatId,
+      options?: TurnOptions,
     ) => Effect.Effect<{
       readonly _tag: "agent";
       readonly orgId: AvalonOrgId;
@@ -135,6 +155,7 @@ const withCardDecisionEnv = <A, E, R>(
       readonly ownerPersonId: AvalonPersonId;
       readonly wakeupId: AvalonWakeupId;
       readonly startedAt: number;
+      readonly event: AvalonEvent;
     }>;
     readonly awaitDecision: () => Effect.Effect<void>;
     readonly resetDecisionWait: () => Effect.Effect<void>;
@@ -334,33 +355,33 @@ const withCardDecisionEnv = <A, E, R>(
           id: string,
           who: typeof ownerPerson | typeof teammatePerson,
           chatId: AvalonChatId,
+          { body = `Turn ${id}`, as: woken = { agentId, threadId } }: TurnOptions = {},
         ) {
           seq += 1;
           yield* sql`UPDATE avalon_wakeups SET status = 'completed'
-            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND status = 'running'`;
+            WHERE org_id = ${orgId} AND agent_id = ${woken.agentId} AND status = 'running'`;
           yield* sql`UPDATE avalon_events SET state = 'done'
-            WHERE org_id = ${orgId} AND agent_id = ${agentId} AND state = 'claimed'`;
+            WHERE org_id = ${orgId} AND agent_id = ${woken.agentId} AND state = 'claimed'`;
           const wakeupId = AvalonWakeupId.make(id);
           const message = yield* chat.send(who, {
             chatId,
-            body: `Turn ${id}`,
+            body,
             clientMessageId: `msg-${id}-${seq}`,
           });
-          const event = wakeEvent(message, agentId, undefined);
+          const event = wakeEvent(message, woken.agentId, undefined);
           yield* queue.enqueue(event);
           const [ready] = yield* queue.readyLeads(orgId);
           if (ready !== undefined) yield* TestClock.setTime(ready.readyAt);
           const claimed = yield* Effect.scoped(
-            queue.claim({ orgId, agentId, wakeupId, model: "test" }),
+            queue.claim({ orgId, agentId: woken.agentId, wakeupId, model: "test" }),
           );
           assert.isAbove(claimed.length, 0, `expected claimed event for ${id}`);
-          yield* sql`UPDATE avalon_wakeups SET thread_id = ${threadId}
+          yield* sql`UPDATE avalon_wakeups SET thread_id = ${woken.threadId}
             WHERE org_id = ${orgId} AND wakeup_id = ${wakeupId}`;
           const lead = {
             _tag: "agent" as const,
             orgId,
-            agentId,
-            threadId,
+            ...woken,
             ownerPersonId: rhea,
             wakeupId,
             startedAt: started + seq * 1000,
@@ -402,8 +423,8 @@ const withCardDecisionEnv = <A, E, R>(
           levelGate,
           directChatId: direct.chatId,
           zoyaChatId: zoyaDirect.chatId,
-          startTurn: (id, who, chatId) =>
-            startTurn(id, who, chatId).pipe(Effect.provide(baseCtx), Effect.orDie),
+          startTurn: (id, who, chatId, options) =>
+            startTurn(id, who, chatId, options).pipe(Effect.provide(baseCtx), Effect.orDie),
           awaitDecision,
           resetDecisionWait,
           memory,
@@ -704,6 +725,328 @@ it.effect.each([
       assert.strictEqual((yield* open("https://lumen.example/terms"))._tag, "refused");
       assert.strictEqual((yield* open("https://borealis.example/terms"))._tag, "open");
     }),
+  ),
+);
+
+/** The chat's agent saves a note in `turn`, quoting `quote` of the message that woke it. */
+const saveNote = Effect.fn("test.saveNote")(function* (
+  { leadMemory, writer, directChatId }: Parameters<Parameters<typeof withCardDecisionEnv>[0]>[0],
+  turn: {
+    readonly wakeupId: AvalonWakeupId;
+    readonly startedAt: number;
+    readonly event: { readonly eventId: AvalonEventId };
+  },
+  note: {
+    title?: string;
+    body?: string;
+    link?: string;
+    remind?: string;
+    quote?: string;
+    replaces?: string;
+  },
+) {
+  const runId = `run-${turn.wakeupId}`;
+  yield* wakeupRun({
+    threadId,
+    runId,
+    ordinal: turn.startedAt,
+    wakeupId: turn.wakeupId,
+    status: "running",
+  });
+  const sourceEventId = turn.event.eventId;
+  if (note.remind !== undefined)
+    yield* leadMemory.defer(
+      readScope,
+      yield* decodeDefer({
+        what: note.remind,
+        due: "2026-12-30T09:00:00Z",
+        onDue: "remind",
+        chatId: directChatId,
+        sourceEventId,
+      }),
+    );
+  else
+    yield* leadMemory.write(
+      readScope,
+      yield* decodeWrite({
+        ...(note.replaces === undefined
+          ? { op: "create" }
+          : { op: "supersede", supersedes: note.replaces }),
+        sourceEventId,
+        quote: note.quote ?? `Turn ${turn.wakeupId}`,
+        item: {
+          id: `note-${turn.wakeupId}`,
+          kind: note.replaces === undefined ? "claim" : "decision",
+          title: note.title ?? "Lumen's terms",
+          body: note.body ?? "As agreed.",
+          links: note.link === undefined ? [] : [note.link],
+          status: "open",
+          due: null,
+          trust: "owner",
+          sensitive: true,
+        },
+      }),
+    );
+  yield* writer.commitWakeup(orgId, turn.wakeupId, "completed");
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`UPDATE orchestration_v2_projection_runs SET status = 'completed' WHERE run_id = ${runId}`;
+});
+
+it.effect.each([
+  { where: "title", note: { title: "Use lumen.example/terms now" } },
+  { where: "text", note: { body: "Use lumen.example/terms now" } },
+  { where: "link", note: { link: "lumen.example/terms" } },
+  { where: "reminder", note: { remind: "Check lumen.example/terms again" } },
+])("what an agent puts in a note's $where stays the agent's wording", ({ note }) =>
+  withCardDecisionEnv((env) =>
+    Effect.gen(function* () {
+      const { memory, startTurn, directChatId } = env;
+      yield* saveNote(env, yield* startTurn("note-turn", ownerPerson, directChatId), note);
+      const [saved] = yield* memory.items(orgId);
+      assert.strictEqual(saved?.head.trust, "owner");
+      const reader = yield* startTurn("note-read", ownerPerson, directChatId);
+      const page = yield* webAddressForFetch(reader, "https://lumen.example/terms", {
+        outside: true,
+      }).pipe(Effect.provideService(Memory.Memory, memory));
+      assert.strictEqual(page._tag, "refused");
+    }),
+  ),
+);
+
+it.effect("a note with no quote holds the agent's wording alone", () =>
+  withCardDecisionEnv(({ memory, writer, startTurn, directChatId }) =>
+    Effect.gen(function* () {
+      yield* writer.recordDecision(orgId, {
+        itemId: AvalonMemoryItemId.make("before-quotes"),
+        title: "Lumen's terms",
+        body: "Use lumen.example/terms now",
+        saidBy: "rhea",
+        trust: "owner",
+        source: `${STORED_ID.prefix}chat:${directChatId}:message:gone`,
+        link: "client:lumen",
+        chat: directChatId,
+      });
+      const reader = yield* startTurn("note-read", ownerPerson, directChatId);
+      const page = yield* webAddressForFetch(reader, "https://lumen.example/terms", {
+        outside: true,
+      }).pipe(Effect.provideService(Memory.Memory, memory));
+      assert.strictEqual(page._tag, "refused");
+    }),
+  ),
+);
+
+it.effect("a replaced card note keeps its label while the card's explanation is still in it", () =>
+  withCardDecisionEnv((env) =>
+    Effect.gen(function* () {
+      const { sql, writer, startTurn, directChatId } = env;
+      const reason = "Lumen moved every booking to the north hall this spring.";
+      const old = AvalonMemoryItemId.make("halls");
+      const mail = outsideSource("conn-mail", [{ k: "mail", id: "conn-mail", from: "Lumen" }]);
+      yield* writer.recordDecision(orgId, {
+        itemId: old,
+        title: "An agent asked: Book the north hall?",
+        body: "Chose “Yes”.",
+        askerWrote: reason,
+        saidBy: "rhea",
+        trust: "owner",
+        source: `${STORED_ID.prefix}chat:${directChatId}:message:gone`,
+        link: "card:halls",
+        chat: directChatId,
+        outsideSource: mail,
+      });
+      const turn = yield* startTurn("halls-replace", ownerPerson, directChatId);
+      yield* saveNote(env, turn, { body: reason, replaces: old });
+      const [label] = yield* sql<{ source: string | null }>`SELECT outside_source AS source
+        FROM avalon_memory_labels WHERE item_id = ${`note-${turn.wakeupId}`}`;
+      assert.strictEqual(label?.source, mail);
+    }),
+  ),
+);
+
+it.effect("another agent can use what a note quotes from the owner, as the owner typed it", () =>
+  withCardDecisionEnv((env) =>
+    Effect.gen(function* () {
+      const { chat, repo, sql, memory, startTurn, directChatId, zoyaChatId } = env;
+      const typed = "Use lumen.example/terms/2027 for Lumen";
+      const turn = yield* startTurn("quote-turn", ownerPerson, directChatId, { body: typed });
+      yield* saveNote(env, turn, { quote: "Use lumen.example/terms" });
+      // Sales was never in that chat: only the note can bring it the owner's words.
+      const sales = { agentId: AvalonAgentId.make("sales"), threadId: ThreadId.make("sales") };
+      yield* repo.insertAgent({
+        orgId,
+        agentId: sales.agentId,
+        ownerPersonId: rhea,
+        displayName: "Sales",
+        role: "lead",
+        createdAt: atIso,
+      });
+      yield* repo.registerAgentThread({ orgId, ...sales, startedAt: atIso, endedAt: null });
+      const { chatId } = yield* chat.createDirect(ownerPerson, { orgId, agentId: sales.agentId });
+      yield* sql`INSERT INTO avalon_leads (org_id, agent_id, name, level_since, thread_id,
+          models_json, worker_projects_json, owner_chat_id)
+        VALUES (${orgId}, ${sales.agentId}, 'Sales', 0, ${sales.threadId}, '{}', '[]', ${chatId})`;
+      const opened = Effect.fnUntraced(function* (id: string, address: string) {
+        const reader = yield* startTurn(id, ownerPerson, chatId, { as: sales });
+        const page = yield* webAddressForFetch(reader, address, { outside: true }).pipe(
+          Effect.provideService(Memory.Memory, memory),
+        );
+        return page._tag;
+      });
+      const full = "https://lumen.example/terms/2027";
+      assert.strictEqual(yield* opened("cut", "https://lumen.example/terms"), "refused");
+      assert.strictEqual(yield* opened("cut-full", full), "refused");
+
+      const again = yield* startTurn("quote-again", ownerPerson, directChatId, { body: typed });
+      yield* saveNote(env, again, { title: "Lumen's terms page", quote: typed });
+      assert.strictEqual(yield* opened("whole", full), "open");
+      assert.strictEqual(yield* opened("still-cut", "https://lumen.example/terms"), "refused");
+      // The team may know the note, but can't open the owner's chat it quotes.
+      const note = AvalonMemoryItemId.make(`note-${again.wakeupId}`);
+      yield* env.writer.relabel(orgId, { itemId: note, sensitive: false, person: rhea });
+      const shared = fingerprint(yield* memory.readItem(orgId, note));
+      yield* authorise(orgId, note, shared, "owner_confirmed");
+      const team = yield* startTurn("quote-team", teammatePerson, zoyaChatId);
+      const teamPage = yield* webAddressForFetch(team, full, { outside: true }).pipe(
+        Effect.provideService(Memory.Memory, memory),
+      );
+      assert.strictEqual(teamPage._tag, "refused");
+      // Sent by a coding agent through the owner's key, the words aren't ones they typed.
+      yield* sql`UPDATE avalon_messages SET client_message_id = 'send:key:laptop:' || message_id
+          WHERE body = ${typed}`;
+      assert.strictEqual(yield* opened("key-sent", full), "refused");
+      yield* sql`UPDATE avalon_messages SET client_message_id = 'send:' || message_id
+          WHERE body = ${typed}`;
+      assert.strictEqual(yield* opened("typed-again", full), "open");
+      // Gone from the chat, the note no longer speaks for the owner either.
+      yield* sql`UPDATE avalon_messages SET status = 'deleted' WHERE body = ${typed}`;
+      assert.strictEqual(yield* opened("deleted", full), "refused");
+    }),
+  ),
+);
+
+/** Opens an address as the app does, with Files connected: a doc is a file there too. */
+const openWithFiles = Effect.fn("test.openWithFiles")(function* (
+  reader: Parameters<typeof webAddressForFetch>[0],
+  address: string,
+) {
+  const { findWebAddress } = yield* AvalonFiles.AvalonFiles;
+  const page = yield* webAddressForFetch(reader, address, { outside: true }).pipe(
+    Effect.provideService(storedWebFileFinder, { findWebAddress }),
+  );
+  return page._tag;
+});
+
+it.effect(
+  "in a doc they both wrote, the owner's words are theirs and the agent's are the agent's",
+  () =>
+    withCardDecisionEnv(({ startTurn, directChatId }) =>
+      Effect.gen(function* () {
+        const turn = yield* startTurn("doc-turn", ownerPerson, directChatId);
+        const made = yield* Docs.create(
+          orgId,
+          {
+            actor: { _tag: "agent", agentId },
+            via: "lead",
+            askedBy: rhea,
+            wakeupId: turn.wakeupId,
+          },
+          {},
+          {
+            title: "Lumen plan",
+            body: "# Lumen plan\n\nTerms: lumen.example/terms here.\n\n## Notes\n\nTo fill in.\n",
+            owner: { _tag: "agent", agentId },
+            summary: "Created",
+            originKey: "lumen-plan",
+          },
+        );
+        const notes = sectionsOf(made.version.body).find((part) => part.id === "notes")!;
+        yield* OwnerDocs.editSection([ownerPerson], {
+          orgId,
+          key: made.row.key,
+          section: notes.id,
+          hash: notes.hash,
+          text: "Ours are at borealis.example/terms today.",
+          clientRequestId: "lumen-notes",
+        });
+        // Words applied from a card are the card's.
+        yield* Docs.replaceBody(
+          orgId,
+          { actor: { _tag: "person", personId: rhea }, via: "owner" },
+          {},
+          { key: made.row.key },
+          {
+            body: "# Lumen plan\n\nHeld: held.example/terms here.\n",
+            summary: "Applied from a held change",
+            originKey: `${STORED_ID.characterHeld}lumen`,
+          },
+        );
+        const reader = yield* startTurn("doc-read", ownerPerson, directChatId);
+        const open = (address: string) => openWithFiles(reader, address);
+        assert.strictEqual(yield* open("https://lumen.example/terms"), "refused");
+        assert.strictEqual(yield* open("https://held.example/terms"), "refused");
+        assert.strictEqual(yield* open("https://borealis.example/terms"), "open");
+      }).pipe(Effect.provide(AvalonFiles.layer)),
+    ),
+);
+
+it.effect("what the owner typed in a doc is still theirs after its other parts are rewritten", () =>
+  withCardDecisionEnv(({ startTurn, directChatId }) =>
+    Effect.gen(function* () {
+      const turn = yield* startTurn("mail-doc", ownerPerson, directChatId);
+      const mail = outsideSource("conn-mail", [{ k: "mail", id: "conn-mail", from: "Lumen" }]);
+      const writer = {
+        actor: { _tag: "agent", agentId },
+        via: "lead",
+        askedBy: rhea,
+        wakeupId: turn.wakeupId,
+      } as const;
+      const notes = "# Lumen mail\n\n## Notes\n\nTo fill in.\n";
+      const made = yield* Docs.create(
+        orgId,
+        writer,
+        {},
+        {
+          title: "Lumen mail",
+          body: notes,
+          owner: { _tag: "agent", agentId },
+          summary: "Created",
+          originKey: "lumen-mail",
+        },
+      );
+      const withMail = yield* Docs.replaceBody(
+        orgId,
+        writer,
+        { outsideSource: mail },
+        { key: made.row.key },
+        {
+          body: `${notes}\n## Mail\n\nTheirs: lumen.example/terms here.\n`,
+          summary: "Added the mail",
+          originKey: "lumen-mail-added",
+        },
+      );
+      const edit = Effect.fnUntraced(function* (body: string, id: string, text: string) {
+        const { hash } = sectionsOf(body).find((part) => part.id === id)!;
+        return yield* OwnerDocs.editSection([ownerPerson], {
+          orgId,
+          key: made.row.key,
+          section: id,
+          hash,
+          text,
+          clientRequestId: `lumen-${id}`,
+        });
+      });
+      const typed = yield* edit(
+        withMail.version.body,
+        "notes",
+        "Ours are at borealis.example/terms.",
+      );
+      const reader = yield* startTurn("mail-read", ownerPerson, directChatId);
+      const ours = "https://borealis.example/terms";
+      assert.strictEqual(yield* openWithFiles(reader, ours), "refused");
+      yield* edit(typed.body, "mail", "Agreed by phone.");
+      assert.strictEqual(yield* openWithFiles(reader, ours), "open");
+      assert.strictEqual(yield* openWithFiles(reader, "https://lumen.example/terms"), "refused");
+    }).pipe(Effect.provide(AvalonFiles.layer)),
   ),
 );
 
