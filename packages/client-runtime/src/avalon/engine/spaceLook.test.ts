@@ -1020,6 +1020,35 @@ describe("spaceLook", () => {
     expect(stuck({ late: false }).late).toBe("Nothing paid in");
   });
 
+  it("never calls the day a late one is due by another day's name", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const [row] = list!.rows;
+    const due = list!.columns.find(({ name }) => name === "due")!;
+    const issued = { ...due, name: "issued", label: "Issued" };
+    // Issued and due on the same day, and late by a day worked out from the one it is due.
+    const said = (columns: ReadonlyArray<typeof due>, by = "due_on") =>
+      avalonListLook(
+        {
+          ...list!,
+          columns,
+          rows: [
+            {
+              ...row!,
+              late: true,
+              done: false,
+              cells: { ...row!.cells, issued: row!.cells.due!, due_on: row!.cells.due! },
+            },
+          ],
+          count: 1,
+          facts: { due: by },
+        },
+        context,
+      ).rows[0]!.second.map((one) => one.text);
+    expect(said([issued, due])[0]).toBe("due 15 Dec");
+    expect(said([issued, due], "due")).toContain("due 15 Dec");
+    expect(said([issued])[0]).toBe("15 Dec");
+  });
+
   it("leaves out a badge that only repeats what the page is headed", () => {
     const page: AvalonEnginePageView = AVALON_ENGINE_SAMPLES.invoiceRecord;
     const kinds = page.space.kinds.map((one) =>

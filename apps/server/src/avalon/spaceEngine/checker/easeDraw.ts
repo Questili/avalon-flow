@@ -158,6 +158,7 @@ export function easeDrawing(
   const context = ({ today }: Held): AvalonLookContext => ({
     now: Date.parse(`${today}T09:00:00Z`),
     zone: "UTC",
+    uncounted: true,
     m: said as NonNullable<AvalonLookContext["m"]>,
   });
   const page = (at: Held, who: Who, ask: Ask): Drawn | undefined => {

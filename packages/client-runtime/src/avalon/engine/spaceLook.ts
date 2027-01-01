@@ -440,7 +440,10 @@ function lateSaid(
   const said = word ?? facts?.late ?? m(COPY.late);
   const isOnly = avalonSaysOnlyLate(said, context.m);
   const since =
-    typeof due === "string" && !isApart && (isOnly || row.late === true)
+    context.uncounted !== true &&
+    typeof due === "string" &&
+    !isApart &&
+    (isOnly || row.late === true)
       ? avalonLateness(due, context)
       : null;
   const days = since !== null && since.days > 0 ? since.late : null;
@@ -480,10 +483,19 @@ function namedDay(one: AvalonCellLook, context: AvalonLookContext): string {
     : m(COPY.onDay(one.label, text));
 }
 
-/** A day worked out from another, as a bill's from "Due", goes by what the list calls that one. */
-const dayLabel = ({ block }: ListPlan, row: AvalonEngineRow, day: string) =>
-  block.columns.find((one) => one.type._tag === "date" && row.cells[one.name] === row.cells[day])
-    ?.label ?? "";
+/**
+ * What the day a late row counts from is called. One worked out from another, as a bill's from "Due",
+ * goes by that one's name. Any other on the same day, as the day it was issued, lends it none.
+ */
+const dayLabel = ({ block, context }: ListPlan, row: AvalonEngineRow, day: string): string => {
+  if (context.uncounted === true) return "";
+  const own = block.columns.find((one) => one.name === day);
+  const due = block.columns.find(
+    (one) =>
+      one.type._tag === "date" && isDueLabel(one.label) && row.cells[one.name] === row.cells[day],
+  );
+  return (own ?? due)?.label ?? "";
+};
 
 function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const { block, context } = plan;
@@ -492,7 +504,11 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
   const due = block.facts?.due;
   const dueShown =
     plan.columns.some((one) => one.name === due) || [plan.leadColumn?.name, plan.day].includes(due);
-  const { isLate, saysSo, sayers } = lateness(plan.block.columns, row, block.facts);
+  const { isLate, saysSo, sayers } = lateness(
+    plan.block.columns,
+    row,
+    context.uncounted === true ? undefined : block.facts,
+  );
   const cells = plan.columns.map((column) => {
     const cell = avalonCellLook(
       column,
@@ -563,7 +579,11 @@ function rowLook(plan: ListPlan, row: AvalonEngineRow): AvalonRowLook {
     one.column.type._tag === "date" &&
     one.label !== "" &&
     one.column.until === undefined &&
-    !(late !== null && one.name === due && lateBy?.due != null && isDueLabel(one.label));
+    !(
+      late !== null &&
+      one.name === due &&
+      (context.uncounted === true || (lateBy?.due != null && isDueLabel(one.label)))
+    );
   const isLateWord = (one: AvalonCellLook) =>
     late !== null && (isYesNo(one) ? one.label : labelled(one)) === word;
   // Beside a warning, none left is what it is about.
