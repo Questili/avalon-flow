@@ -1874,6 +1874,8 @@ it.effect("mail held on the 1st of a long month outlasts it, and its run stays l
     const prune = Clock.currentTimeMillis.pipe(Effect.flatMap(ArrivalStore.prune));
     yield* prune;
     assert.deepStrictEqual(yield* states, { held: "held_cap" });
+    // The list is the last 30 days: older mail is in it only by the day it ran.
+    assert.deepStrictEqual((yield* rules.history(owners, ref)).entries, []);
     yield* check();
     yield* TestClock.adjust(DAY_MS);
     yield* prune;

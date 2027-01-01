@@ -44,7 +44,6 @@ import { DAY_MS } from "../durations.ts";
 import { AvalonEventQueue } from "../lead/AvalonEventQueue.ts";
 import { holdsSql } from "../people/handoverRows.ts";
 import { requireOwnerZone } from "../work/recordRows.ts";
-import { KEEP_RULE_MAIL_MS } from "./ArrivalStore.ts";
 import { mailGapCatchUpOf } from "./mailGapCatchUp.ts";
 import { mailRuleContentHash } from "./ruleContent.ts";
 import { holdRuleMail, keepLimitHeld, stopQueuedRuleMail } from "./ruleLifecycle.ts";
@@ -539,9 +538,10 @@ const make = Effect.gen(function* () {
     const { personId, row } = yield* ownerOrMaker(people, input);
     // Its runs name the mailbox's senders: only while its maker still reads that mailbox.
     yield* checkMailRuleMaker(input.orgId, personId, row.connectionId);
-    const since = (yield* Clock.currentTimeMillis) - KEEP_RULE_MAIL_MS;
+    const since = (yield* Clock.currentTimeMillis) - KEEP_MS;
     type Entry = AvalonMailRuleHistory["entries"][number];
     type MailEntry = Extract<Entry, { kind: "mail" }>;
+    // `recent`: mail held for longer is in the list by the day it ran.
     // `counted_only`: a long run names its first mails to the agent and only counts the rest.
     const rows = yield* sql<
       Omit<MailEntry, "kind" | "refs" | "manual" | "holdReason" | "countedOnly"> & {
@@ -558,7 +558,10 @@ const make = Effect.gen(function* () {
     >`
       WITH recent AS (
         SELECT * FROM avalon_arrivals WHERE org_id = ${input.orgId}
-          AND connection_id = ${row.connectionId} AND noticed_at >= ${since}
+          AND connection_id = ${row.connectionId} AND (noticed_at >= ${since} OR arrival_id IN (
+            SELECT r.arrival_id FROM avalon_mail_rule_runs r JOIN avalon_events e
+              ON e.org_id = r.org_id AND e.event_id = r.event_id AND e.received_at >= ${since}
+            WHERE r.org_id = ${input.orgId} AND r.rule_id = ${row.ruleId}))
       ), attempts AS (
         SELECT a.arrival_id, r.event_id, r.wakeup_id, r.settled_at,
           CASE WHEN r.outcome = 'held' THEN 'held_paused' ELSE r.state END AS state,

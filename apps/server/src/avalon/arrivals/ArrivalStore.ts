@@ -21,7 +21,7 @@ const KEEP_MS = 30 * DAY_MS;
  * Mail held at a rule's limit waits for next month: a 31-day one, and a server off over the 1st.
  * It stays as long once it has run, since clearing a mail clears its run from the rule's list.
  */
-export const KEEP_RULE_MAIL_MS = 35 * DAY_MS;
+const KEEP_RULE_MAIL_MS = 35 * DAY_MS;
 /** A message that keeps failing to read is retried later each time, then daily; never dropped. */
 const PARKED_RETRY_MS = [MINUTE_MS, 5 * MINUTE_MS, 30 * MINUTE_MS, 2 * HOUR_MS, DAY_MS];
 const PARKED_PER_READ = 20;
