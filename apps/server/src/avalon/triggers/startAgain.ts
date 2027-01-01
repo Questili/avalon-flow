@@ -29,6 +29,7 @@ import * as Reach from "../lead/Reach.ts";
 import { memoryDateMillis } from "../memory/frontMatter.ts";
 import { CHAT_SOURCE, readableSources } from "../memory/quoteAccess.ts";
 import { accessSql, ownerInChatSql, ownerLevelSql } from "../people/AvalonAccess.ts";
+import { projectOncePause } from "../scheduled/cardState.ts";
 import {
   canPersonSeeRecord,
   extractSerialTokens,
@@ -315,7 +316,8 @@ export const restartFollowUp = Effect.fn("AvalonStartAgain.restart")(function* (
     const reopened = yield* repo.updateWidget({
       ...widget.value,
       audience: "chat",
-      state: { ...openCard, ...moved, actions: ["undo"] },
+      // A pause its restarter couldn't lift still holds it (`rearmDeferralRun`).
+      state: yield* projectOncePause(sql, orgId, { ...openCard, ...moved, actions: ["undo"] }),
       expectedRevision: widget.value.revision,
       closedAt: null,
       updatedAt: iso(now),

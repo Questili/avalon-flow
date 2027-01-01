@@ -1,14 +1,13 @@
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { AvalonBrief, AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
+import type { AvalonCheckIn } from "@t3tools/contracts/avalonPulse";
 
 import {
   avalonBriefLine,
   avalonBriefProblem,
   avalonBriefSave,
   avalonBriefTitle,
-  avalonBriefTurnsOff,
   avalonCheckInDays,
   avalonCheckInName,
   avalonCheckInTimeHelp,
@@ -92,20 +91,13 @@ describe("a brief", () => {
         { ...morning, kind: "evening", at: "18:30", days: [1, 2, 3, 4, 5], on: false },
         "en-US",
       ),
-    ).toBe("Off · Around 6:30 PM · Weekdays");
+    ).toBe("Paused · Around 6:30 PM · Weekdays");
     const page = { ...morning, at: "08:00", days: [1, 2, 3, 4, 5], around: false, page: true };
-    expect(avalonBriefLine({ ...page, on: false }, "en-GB")).toBe("Off · 08:00 · Weekdays");
+    expect(avalonBriefLine({ ...page, on: false }, "en-GB")).toBe("Paused · 08:00 · Weekdays");
     expect([avalonBriefTitle(morning), avalonBriefTitle(page)]).toEqual([
       "Morning check-in",
       "Morning message",
     ]);
-    // The owner's morning check-in always comes; a teammate's own message can be off.
-    const kinds: ReadonlyArray<Pick<AvalonBrief, "kind" | "page">> = [
-      morning,
-      { kind: "evening" },
-      page,
-    ];
-    expect(kinds.map((one) => avalonBriefTurnsOff(one))).toEqual([false, true, true]);
   });
   it.each([
     [{ at: "07:45", days: [1] }, null],
@@ -133,7 +125,7 @@ describe("the phone's brief sheet", () => {
     expect(avalonWeeklyBrief(company.slice(0, 2))).toBeNull();
   });
   it("holds on or off, the time and the days; never a name, what it's for or Remove", () => {
-    expect(avalonBriefSheetFields({ brief: { kind: "morning" } })).toEqual(["time", "days"]);
+    expect(avalonBriefSheetFields({ brief: { kind: "morning" } })).toEqual(["on", "time", "days"]);
     expect(avalonBriefSheetFields({ brief: { kind: "morning", page: true } })).toEqual([
       "on",
       "time",

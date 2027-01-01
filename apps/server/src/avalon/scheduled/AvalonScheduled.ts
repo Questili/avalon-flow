@@ -5,7 +5,9 @@ import {
   AvalonAgentId,
   AvalonChatError,
   AvalonChatId,
+  AvalonMessageId,
   AvalonPersonId,
+  type AvalonOrgId,
 } from "@t3tools/contracts/avalonChat";
 import { AvalonMemoryItemId } from "@t3tools/contracts/avalonLead";
 import type {
@@ -275,7 +277,21 @@ const make = Effect.gen(function* () {
       owner: { personId: AvalonPersonId.make(row.ownerId), name: row.ownerName },
       title: row.title,
       agentRuns: row.agentRuns === 1,
-      completed: row.completed === 1,
+      completed: row.completed === 1 && row.asks === 0,
+      ...(row.asks === 0
+        ? {}
+        : {
+            decision: {
+              card:
+                row.asksChatId === null || row.asksMessageId === null
+                  ? null
+                  : {
+                      chatId: AvalonChatId.make(row.asksChatId),
+                      messageId: AvalonMessageId.make(row.asksMessageId),
+                    },
+            },
+          }),
+      ...(row.startsAgain === 1 ? { startsAgain: true as const } : {}),
       agent:
         row.agentId === null || row.agentName === null
           ? null
@@ -298,8 +314,11 @@ const make = Effect.gen(function* () {
       ...(wish === undefined ? {} : { onMail: wish.when === undefined ? {} : { when: wish.when } }),
       ...(looseAt !== null ? { around: true } : {}),
       timeZone: own === undefined && wish === undefined ? row.zone : zone,
-      nextAt:
-        isPaused || row.completed || wish !== undefined
+      nextAt: row.asks
+        ? row.dueAt === null
+          ? null
+          : iso(row.dueAt)
+        : isPaused || row.completed || wish !== undefined
           ? null
           : row.waitingUntil !== null
             ? iso(row.waitingUntil)
@@ -359,9 +378,9 @@ const make = Effect.gen(function* () {
         : { finishedSince, reader: viewer.personId, includeCheckIns: true },
     );
     const rows = [
-      ...read.filter((row) => !row.completed),
+      ...read.filter((row) => !row.completed || row.asks),
       ...read
-        .filter((row) => row.completed)
+        .filter((row) => row.completed && !row.asks)
         .toSorted((a, b) => (b.finishedAt ?? 0) - (a.finishedAt ?? 0))
         .slice(0, FINISHED_SHOWN),
     ];
@@ -395,6 +414,9 @@ const make = Effect.gen(function* () {
     return { item: yield* present(zone, row, viewer, runs[0] ?? null), words: row.words, runs };
   }, Effect.catch(asChatError));
 
+  const repauseCard = (orgId: AvalonOrgId, itemId: string, now: number) =>
+    deferralCards.repause({ orgId, itemId: AvalonMemoryItemId.make(itemId), now });
+
   const pause = Effect.fn("AvalonScheduled.pause")(
     function* (actor: PersonIdentity, input: AvalonScheduledPause) {
       const { row, viewer, can } = yield* lookup(actor, input);
@@ -412,8 +434,8 @@ const make = Effect.gen(function* () {
         ${avalonOwnerLevel(viewer.access) && row.ownerId !== viewer.personId ? 1 : 0}, ${input.note ?? null})
       ON CONFLICT (org_id, id) DO UPDATE SET paused_at = excluded.paused_at,
         paused_by = excluded.paused_by, paused_by_owner = excluded.paused_by_owner, note = excluded.note`;
-      if (row.kind !== "once")
-        yield* updateScheduleCard(cards, input.orgId, row.itemId, now, pausedCard);
+      if (row.kind === "once") yield* repauseCard(input.orgId, row.itemId, now);
+      else yield* updateScheduleCard(cards, input.orgId, row.itemId, now, pausedCard);
       yield* scheduledMoved(input.orgId);
     },
     sql.withTransaction,
@@ -437,7 +459,8 @@ const make = Effect.gen(function* () {
       }
       const now = yield* Clock.currentTimeMillis;
       const next = yield* resumeSchedule(sql, input.orgId, row, now);
-      if (row.kind !== "once")
+      if (row.kind === "once") yield* repauseCard(input.orgId, row.itemId, now);
+      else
         yield* updateScheduleCard(cards, input.orgId, row.itemId, now, (card) =>
           resumedCard(card, next),
         );

@@ -82,7 +82,7 @@ describe("avalonDeferralCardView", () => {
     expect(confirmed.title).toBe("Rate limiting");
     // The host's own "Deferred to …" text repeats the local line, so it is dropped.
     expect(confirmed.lines).toEqual([
-      "Set for Fri, Nov 13, 9:00 AM. I'll ask you to start it then.",
+      "Set for Fri, Nov 13, 9:00 AM. I'll start it then, or ask you first if I can't.",
     ]);
     expect(confirmed.eyebrow).toBe("Scheduled");
     expect(view(deferral({ onDue: "remind" })).eyebrow).toBe("Reminder");
@@ -103,8 +103,21 @@ describe("avalonDeferralCardView", () => {
       lines: ["Set for Fri, Nov 13, 9:00 AM. I'll remind this chat then."],
       askedBy: "Asked by Dev.",
     });
+    // Paused in Scheduled it no longer promises to come.
+    const paused = { by: { personId: "rhea", name: "Rhea" } };
+    expect(view(deferral({ onDue: "remind", paused, actions: ["undo"] }))).toMatchObject({
+      lines: [
+        "Paused by Rhea.",
+        "It was set for Fri, Nov 13, 9:00 AM and waits until it's resumed in Scheduled.",
+      ],
+      startsAt: null,
+      actions: [{ id: "undo" }],
+    });
+    expect(view(deferral({ paused: { by: null } })).lines[0]).toBe("Paused.");
+    const stopped = deferral({ paused, closed: "cancelled" }, { closedAt: DUE });
+    expect(view(stopped).lines.join(" ")).not.toContain("Paused");
     expect(view(deferral({ text: "Waiting on the API review." })).lines).toEqual([
-      "Set for Fri, Nov 13, 9:00 AM. I'll ask you to start it then.",
+      "Set for Fri, Nov 13, 9:00 AM. I'll start it then, or ask you first if I can't.",
       "Waiting on the API review.",
     ]);
 
@@ -191,11 +204,13 @@ describe("avalonDeferralCardView", () => {
   });
 
   it("titles a decision card, and reads each line once", () => {
-    const asked = view(deferral({ phase: "asked", text: "Due at 9:00. Start it?" }));
+    const asks = deferral({ phase: "asked", text: "Due at 9:00. Start it?", actions: DECIDE });
+    const asked = view(asks, true);
     expect(asked.eyebrow).toBe("Needs your decision");
+    expect(view(asks, false).eyebrow).toBe("Needs a decision");
     expect(asked.accessibilityLabel).toBe("Scheduled: Rate limiting. Due at 9:00. Start it?");
     expect(view(deferral({ text: "Waiting on lane A…" })).accessibilityLabel).toBe(
-      "Scheduled: Rate limiting. Set for Fri, Nov 13, 9:00 AM. I'll ask you to start it then. Waiting on lane A…",
+      "Scheduled: Rate limiting. Set for Fri, Nov 13, 9:00 AM. I'll start it then, or ask you first if I can't. Waiting on lane A…",
     );
   });
 
@@ -221,12 +236,12 @@ describe("avalonDeferralCardView", () => {
     // Monday: the confirm card again, at the new time, with Undo.
     const moved = deferral({
       dueAt: "2026-11-16T09:00:00.000Z",
-      text: "Deferred to Mon, Nov 16, 9:00 AM. I'll ask you to start it then.",
+      text: "Deferred to Mon, Nov 16, 9:00 AM. I'll start it then, or ask you first if I can't.",
       actions: ["undo"],
     });
     expect(avalonDeferralIsBookkeeping(moved)).toBe(false);
     expect(view(moved).lines).toEqual([
-      "Set for Mon, Nov 16, 9:00 AM. I'll ask you to start it then.",
+      "Set for Mon, Nov 16, 9:00 AM. I'll start it then, or ask you first if I can't.",
     ]);
 
     // Cancel, Undo, or the item lapsing: the host closes the card and writes no words.

@@ -48,13 +48,20 @@ export const AVALON_SCHEDULED = {
   runs: msg("Last runs"),
   noRuns: msg("No runs yet."),
   pause: msg("Pause"),
-  resume: msg("Start"),
+  resume: msg("Resume"),
+  /** One that never ran: it was held until someone starts it. */
+  start: msg("Start"),
   runNow: msg("Run now"),
   edit: msg("Edit"),
   delete: msg("Delete"),
   save: msg("Save"),
   paused: msg("Paused"),
-  resumed: msg("Started"),
+  resumed: msg("Resumed"),
+  started: msg("Started"),
+  /** Its time came and a person has to say what happens: the viewer, or someone else. */
+  needsYou: msg("Needs your decision"),
+  needsSomeone: msg("Needs a decision"),
+  openCard: msg("Open in chat"),
   running: msg("It runs in a moment"),
   starting: msg("Starting"),
   runInProgress: msg("Working"),
@@ -62,6 +69,8 @@ export const AVALON_SCHEDULED = {
   deleted: msg("Deleted"),
   deleteTitle: msg("Delete it?"),
   deleteDetail: msg("It stops for good. To have it again, ask an agent in chat."),
+  /** A one-off whose card stays in chat with Start again. */
+  deleteOnceDetail: msg("It won't happen. You can start it again from its card in chat."),
   editTitle: msg("Edit"),
   editTitleField: msg("Title"),
   editWords: msg("Words"),
@@ -79,10 +88,6 @@ export const AVALON_SCHEDULED = {
   notWhilePaused: msg("Not while paused"),
   done: msg("Done"),
   older: msg("This host's Avalon Flow is older than Scheduled. Update it to see what's set."),
-  reconnectingTitle: msg("Reconnecting"),
-  reconnectingDetail: msg(
-    "Scheduled shows again once Avalon Flow answers, so nothing here is out of date.",
-  ),
   cancel: msg("Cancel"),
   badLink: msg("This link doesn't open anything in Scheduled."),
 } as const;
@@ -189,11 +194,13 @@ export const avalonScheduledPauseNoteShown = (pause: AvalonScheduledRow["pause"]
 /** The list's two scopes; Everyone's only when the host says this person may see it. */
 export type AvalonScheduledScope = "mine" | "everyone";
 
-/** Upcoming first, soonest first, undated after; settled one-offs apart, newest first. */
+/** What needs a decision, then upcoming, soonest first, undated after; settled one-offs apart, newest first. */
 export function avalonScheduledSorted(items: ReadonlyArray<AvalonScheduledRow>) {
   const upcoming = items
     .filter((item) => !item.completed)
     .sort((a, b) => {
+      if ((a.decision === undefined) !== (b.decision === undefined))
+        return a.decision === undefined ? 1 : -1;
       if (a.nextAt === b.nextAt) return a.title.localeCompare(b.title);
       if (a.nextAt === null) return 1;
       if (b.nextAt === null) return -1;
@@ -243,6 +250,19 @@ function onMail(
   return [text, avalonCheckInDays(when.days), ...(wholeDay ? [] : [hours])].join(" · ");
 }
 
+/** "Weekdays at 9:30 AM", or "Around 9:30 AM · Weekdays" for a loose one. */
+export function avalonScheduledTimes(
+  every: { readonly at: string; readonly days: ReadonlyArray<number> },
+  around: boolean | undefined,
+  resolve: M = mSource,
+  locale?: string,
+): string {
+  const days = avalonCheckInDays(every.days);
+  const at = every.at.padStart(5, "0");
+  if (around) return `${avalonCheckInTime(at, true, resolve, locale)} · ${days}`;
+  return resolve(msg`${{ days }} at ${{ time: avalonClockText(at, locale) }}`);
+}
+
 function repeat(
   schedule: AvalonScheduledRow["schedule"],
   around: boolean | undefined,
@@ -253,10 +273,8 @@ function repeat(
     case "once":
       return resolve(AVALON_SCHEDULED.once);
     case "fixed_time": {
-      const days = avalonCheckInDays(schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6]);
-      const at = schedule.timeOfDay.padStart(5, "0");
-      if (around) return `${avalonCheckInTime(at, true, resolve, locale)} · ${days}`;
-      return resolve(msg`${{ days }} at ${{ time: avalonClockText(at, locale) }}`);
+      const days = schedule.weekdays ?? [0, 1, 2, 3, 4, 5, 6];
+      return avalonScheduledTimes({ at: schedule.timeOfDay, days }, around, resolve, locale);
     }
     case "interval": {
       const minutes = Math.round(schedule.everyMs / 60_000);
@@ -267,8 +285,30 @@ function repeat(
   }
 }
 
-/** The state that matters most: a pause before a wait for the allowance, both before a failure. */
+/** What un-pausing is called: Start for one held until someone taps Start, as its note says. */
+export const avalonScheduledResume = (note: string | null | undefined) =>
+  note?.includes("tap Start") === true
+    ? { action: AVALON_SCHEDULED.start, done: AVALON_SCHEDULED.started }
+    : { action: AVALON_SCHEDULED.resume, done: AVALON_SCHEDULED.resumed };
+
+/** What Delete asks first, wherever it is offered; a repeating task's card has no `row`. */
+export const avalonScheduledDeleteAsk = (
+  resolve: M = mSource,
+  row?: Pick<AvalonScheduledRow, "startsAgain">,
+) => ({
+  title: resolve(AVALON_SCHEDULED.deleteTitle),
+  detail: resolve(
+    row?.startsAgain === true ? AVALON_SCHEDULED.deleteOnceDetail : AVALON_SCHEDULED.deleteDetail,
+  ),
+  action: resolve(AVALON_SCHEDULED.delete),
+});
+
+/**
+ * The state that matters most: a decision before a pause, a pause before a wait for the allowance,
+ * all before a failure.
+ */
 export type AvalonScheduledStatus =
+  | { readonly tone: "decides"; readonly text: string }
   | { readonly tone: "paused"; readonly text: string }
   | { readonly tone: "waits"; readonly text: string }
   | { readonly tone: "failed"; readonly text: string }
@@ -278,6 +318,13 @@ export function avalonScheduledStatus(
   row: AvalonScheduledRow,
   resolve: M = mSource,
 ): AvalonScheduledStatus {
+  if (row.decision !== undefined)
+    return {
+      tone: "decides",
+      text: resolve(
+        row.decision.card === null ? AVALON_SCHEDULED.needsSomeone : AVALON_SCHEDULED.needsYou,
+      ),
+    };
   if (row.pause !== null) return { tone: "paused", text: scheduledPauseLabel(row.pause) };
   if (row.waitsUntil !== null) return { tone: "waits", text: scheduledText.waits };
   if (row.runState !== undefined)
@@ -300,7 +347,8 @@ export function avalonScheduledWhen(
   locale?: string,
 ): { readonly text: string; readonly full: string | null } {
   if (row.completed) return { text: resolve(AVALON_SCHEDULED.done), full: null };
-  if (row.pause !== null) return { text: resolve(AVALON_SCHEDULED.notWhilePaused), full: null };
+  if (row.pause !== null && row.decision === undefined)
+    return { text: resolve(AVALON_SCHEDULED.notWhilePaused), full: null };
   if (row.onMail !== undefined) return { text: resolve(AVALON_SCHEDULED.onMail), full: null };
   if (row.nextAt === null) return { text: resolve(AVALON_SCHEDULED.noDueTime), full: null };
   const opening = row.around === true && row.waitsUntil === null;

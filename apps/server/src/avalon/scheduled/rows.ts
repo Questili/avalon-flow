@@ -8,11 +8,11 @@ import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
-import { accessSql } from "../people/AvalonAccess.ts";
+import { accessSql, ownerInChatSql } from "../people/AvalonAccess.ts";
 import { SEEDED_CHECK_IN_IDS } from "../pulse/checkInSeeds.ts";
 import { hostTimeZone } from "../triggers/avalonSchedules.ts";
 import { scheduleWords } from "../triggers/scheduleLive.ts";
-import { scheduledMoved } from "./wait.ts";
+import { LIVE_RUN_STATES, scheduledMoved } from "./wait.ts";
 
 export const decodeSchedule = Schema.decodeUnknownEffect(
   Schema.fromJsonString(AvalonTriggerSchedule),
@@ -96,6 +96,13 @@ export interface SourceRow {
   readonly chatName: string | null;
   readonly on: number;
   readonly completed: number;
+  /** Its time came and its card asks a person what to do: over for the scheduler, not for them. */
+  readonly asks: number;
+  /** That card, where the reader may answer it. */
+  readonly asksChatId: string | null;
+  readonly asksMessageId: string | null;
+  /** A delete leaves its open card offering the reader Start again. */
+  readonly startsAgain: number;
   readonly setupMissing: number;
   readonly repeats: number;
   readonly agentRuns: number;
@@ -222,7 +229,16 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
   SELECT s.id, s.kind, s.item_id AS "itemId", s.check_in AS "checkIn", s.seeded, s.owner_id AS "ownerId", p.display_name AS "ownerName",
     ${sql.literal(accessSql("p"))} AS "ownerAccess", p.removed_at IS NOT NULL AS "ownerLeft",
     s.title, s.words, s.agent_id AS "agentId", a.name AS "agentName", s.chat_id AS "chatId",
-    COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed, s.repeats, s.setup_missing AS "setupMissing",
+    COALESCE(c.title, a.name) AS "chatName", s.on_switch AS "on", s.completed,
+    s.due_state IS 'asked' AS asks, decision.chat_id AS "asksChatId", decision.message_id AS "asksMessageId", s.repeats, s.setup_missing AS "setupMissing",
+    s.kind = 'once' AND s.due_state IN ${sql.in(LIVE_RUN_STATES)} AND EXISTS (SELECT 1 FROM avalon_widgets card
+      WHERE card.org_id = s.org_id AND card.widget_id = 'deferral:' || s.org_id || ':' || s.item_id
+        AND card.closed_at IS NULL
+        AND (${ownerInChatSql(sql, orgId, sql`card.chat_id`, sql`${filter.reader ?? null}`)}
+          OR (json_extract(card.state_json, '$.askedBy.personId') = ${filter.reader ?? null}
+            AND EXISTS (SELECT 1 FROM avalon_chat_members cm WHERE cm.org_id = card.org_id
+              AND cm.chat_id = card.chat_id AND cm.person_id = ${filter.reader ?? null}
+              AND cm.left_at IS NULL)))) AS "startsAgain",
     s.agent_runs AS "agentRuns", s.schedule, s.owner_time AS "ownerTime", s.loose_at AS "looseAt",
     s.snoozed_until AS "snoozedUntil", s.zone, s.due_at AS "dueAt", s.due_state AS "dueState",
     s.next_at AS "nextAt", s.created_at AS "createdAt", s.finished_at AS "finishedAt", x.paused_at AS "pausedAt",
@@ -255,8 +271,11 @@ export const scheduleRows = Effect.fn("AvalonScheduled.rows")(function* (
   LEFT JOIN avalon_chats c ON c.org_id = s.org_id AND c.chat_id = s.chat_id
   LEFT JOIN avalon_scheduled_control x ON x.org_id = s.org_id AND x.id = s.id
   LEFT JOIN avalon_people who ON who.org_id = x.org_id AND who.person_id = x.paused_by
+  LEFT JOIN avalon_widgets decision ON s.due_state = 'asked' AND decision.org_id = s.org_id
+    AND decision.widget_id = 'deferral:' || s.org_id || ':' || s.item_id AND decision.closed_at IS NULL
+    AND ${ownerInChatSql(sql, orgId, sql`decision.chat_id`, sql`${filter.reader ?? null}`)}
   WHERE s.org_id = ${orgId} AND x.deleted_at IS NULL
-    ${filter.finishedSince === undefined ? sql`` : sql`AND (NOT s.completed OR s.finished_at >= ${filter.finishedSince})`}
+    ${filter.finishedSince === undefined ? sql`` : sql`AND (NOT s.completed OR s.due_state IS 'asked' OR s.finished_at >= ${filter.finishedSince})`}
   ORDER BY s.next_at IS NULL, s.next_at, s.id`.pipe(NodeSqliteClient.readOnly);
 });
 

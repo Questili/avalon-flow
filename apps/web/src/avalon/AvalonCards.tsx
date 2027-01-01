@@ -124,6 +124,7 @@ import {
   avalonMailRuleListsAfterTurnOn,
   type AvalonMailRuleCardAction,
 } from "@t3tools/client-runtime/avalon/avalonMailRules";
+import { avalonScheduledDeleteAsk } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   AVALON_CHOICE_DISMISS_ACTION,
@@ -188,6 +189,7 @@ import {
   useAvalonAskViewer,
 } from "./AvalonAskBlocks";
 import { AvalonCardBar } from "./AvalonCardBar";
+import { AvalonConfirm } from "./AvalonConfirm";
 import { useAvalonOwnerLevelKnown } from "./useAvalonOwnerLevel";
 import { useAvalonBillCardKeep } from "./useAvalonBills";
 import { useOpenPublished } from "./engine/engineSettingsDraft";
@@ -2092,6 +2094,7 @@ function AvalonDeferralCard(props: {
   readonly environmentId: EnvironmentId;
 }) {
   const { deferral, environmentId } = props;
+  const m = useMessages();
   const canAct = useAtomValue(avalonClient.widgetAction.permissionAtom(environmentId));
   const post = useWidgetPost(environmentId);
   const actions =
@@ -2099,6 +2102,7 @@ function AvalonDeferralCard(props: {
       ReturnType<typeof createAvalonCardActions<AvalonDeferralCardView, AvalonDeferralActionId>>
     >(null);
   const [pending, setPending] = useState<AvalonDeferralActionId | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [lastStatus, setLastStatus] = useState<AvalonCardStatus | null>(null);
   const status = visibleAvalonCardStatus(lastStatus, deferral.revision);
 
@@ -2180,9 +2184,16 @@ function AvalonDeferralCard(props: {
           pending={pending}
           disabled={status?.holding === true}
           askedBy={deferral.askedBy}
-          onPress={(id) => void press(id as AvalonDeferralActionId)}
+          onPress={(id) =>
+            id === "delete" ? setDeleting(true) : void press(id as AvalonDeferralActionId)
+          }
         />
       )}
+      <AvalonConfirm
+        ask={deleting ? { ...avalonScheduledDeleteAsk(m), destructive: true } : null}
+        onConfirm={() => void press("delete")}
+        onClose={() => setDeleting(false)}
+      />
     </CardFrame>
   );
 }

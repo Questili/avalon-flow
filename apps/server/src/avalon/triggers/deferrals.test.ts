@@ -43,6 +43,7 @@ import * as Scheduler from "../../scheduling/Scheduler.ts";
 import * as Vcs from "../../vcs/VcsProcess.ts";
 import * as Chat from "../chat/AvalonChatService.ts";
 import { KEPT_OUTCOMES, runClearInTransaction } from "../chat/clearAllChats.ts";
+import * as Hub from "../chat/AvalonChatHub.ts";
 import * as Repository from "../chat/AvalonChatRepository.ts";
 import { iso } from "../dayText.ts";
 import { ADDRESS_IN_TITLE, outsideSource, snapshotSource } from "../lead/OutsideContent.ts";
@@ -50,6 +51,7 @@ import * as Budget from "../lead/AvalonBudget.ts";
 import * as Queue from "../lead/AvalonEventQueue.ts";
 import * as LeadDelivery from "../lead/LeadDelivery.ts";
 import { effectiveAudience } from "../lead/Audience.ts";
+import { settleCards } from "../lead/ChatSharing.ts";
 import { leadWakeup } from "../lead/LeadDelivery.testkit.ts";
 import { toolAdmitted } from "../lead/SharedTools.ts";
 import { memoryLayer } from "../lead/layer.ts";
@@ -549,6 +551,11 @@ it.effect.each([
     const card = yield* cardOf("def-1");
     assert.deepInclude(card, { askedBy: { personId: AvalonPersonId.make("zoya"), name: "zoya" } });
     assert.include(card.actions ?? [], action);
+    // What a teammate set still asks the owner, and Home reads for each of them.
+    const repo = yield* Repository.AvalonChatRepository;
+    assert.lengthOf(yield* repo.listOpenWaiting(ownerCaller), mode === "ask" ? 1 : 0);
+    const mate = { orgId, personId: AvalonPersonId.make(tapper) };
+    assert.isEmpty(yield* repo.listOpenWaiting(mate));
     const before = yield* runOf("def-1");
     const refused = yield* tap(action, tapper);
     assert.equal(outcome(refused), "not_allowed");
@@ -3544,6 +3551,112 @@ it.effect(
   },
 );
 
+it.effect.each(["monday", "cancel", "delete in Scheduled"] as const)(
+  "work that asks at its time waits for the owner in Scheduled and on Home until %s",
+  (answer) => {
+    const id = scheduledId("once", "def-1");
+    const waits = makeDeferral("def-1", { said_by: `owner-${orgId}` });
+    return Effect.gen(function* () {
+      // Its agent may not start work, so its time comes and the card it was set with asks.
+      yield* setup("L1");
+      const repo = yield* Repository.AvalonChatRepository;
+      const service = yield* Scheduled.AvalonScheduled;
+      const mine = Effect.fn("test.mine")(function* () {
+        return (yield* service.list(ownerCaller, { orgId, scope: "mine" })).items.find(
+          (one) => one.id === id,
+        );
+      });
+      const home = () => repo.listOpenWaiting(ownerCaller);
+      yield* (yield* TriggerService.AvalonTriggerService).syncItem(waits);
+      const before = yield* repo.getWidget({ orgId, widgetId });
+      assert.deepStrictEqual(Option.getOrThrow(before).awaiting, []);
+      assert.notProperty(yield* mine(), "decision");
+      assert.isEmpty(yield* home());
+
+      yield* tick(dueAt);
+      assert.equal((yield* cardOf("def-1")).phase, "asked");
+      const widget = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+      // What a notice goes by: whom the card waits for.
+      assert.deepStrictEqual(widget.awaiting, [ownerCaller.personId]);
+      const listed = yield* mine();
+      assert.deepInclude(listed, {
+        completed: false,
+        nextAt: iso(dueAt),
+        decision: { card: { chatId: widget.chatId, messageId: widget.messageId } },
+      });
+      assert.deepInclude(listed?.can, { pause: false, runNow: false, edit: false, delete: true });
+      const [row, ...more] = yield* home();
+      assert.isEmpty(more);
+      assert.deepInclude(row, {
+        reason: "decision",
+        question: waits.title,
+        chatId: widget.chatId,
+        messageId: widget.messageId,
+        widgetId,
+      });
+
+      if (answer === "delete in Scheduled") yield* service.delete(ownerCaller, { orgId, id });
+      else assert.equal(outcome(yield* tap(answer)), "ok");
+      assert.isEmpty(yield* home());
+      assert.deepStrictEqual(
+        Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId })).awaiting,
+        [],
+      );
+      assert.isUndefined((yield* mine())?.decision);
+      if (answer !== "monday") return;
+      // It still can't start: it asks again, as one row.
+      yield* tick(nextMonday);
+      assert.lengthOf(yield* home(), 1);
+      assert.isDefined((yield* mine())?.decision);
+    }).pipe(Effect.provide(withScheduled([waits])));
+  },
+);
+
+it.effect("a decision waits only for those who may answer it, and tells nobody else", () => {
+  const waits = makeDeferral("def-1", { said_by: `owner-${orgId}` });
+  return Effect.gen(function* () {
+    yield* setup("L1");
+    const repo = yield* Repository.AvalonChatRepository;
+    const service = yield* Scheduled.AvalonScheduled;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('partner', ${orgId}, 'partner', 'partner', 'co_owner', 0)`;
+    const mate = { orgId, personId: AvalonPersonId.make("mate") };
+    const partner = { _tag: "person", orgId, personId: AvalonPersonId.make("partner") } as const;
+    yield* (yield* TriggerService.AvalonTriggerService).syncItem(waits);
+    yield* tick(dueAt);
+    yield* joinChat("mate", "member");
+    assert.lengthOf(yield* repo.listOpenWaiting(ownerCaller), 1);
+    assert.isEmpty(yield* repo.listOpenWaiting(mate));
+    // A co-owner outside the chat sees it in everyone's Scheduled, as today, with no way to answer.
+    assert.isEmpty(yield* repo.listOwnersOpenWaiting(partner));
+    const seen = (yield* service.list(partner, { orgId, scope: "everyone" })).items.find(
+      (one) => one.id === scheduledId("once", "def-1"),
+    );
+    assert.deepStrictEqual(seen?.decision, { card: null });
+
+    // Sharing that chat moves the card to its agent's own chat with the owner, and the wait with it.
+    yield* sql`INSERT INTO avalon_chats (chat_id, org_id, kind, last_seq, created_at, direct_key)
+      VALUES ('own-a', ${orgId}, 'direct', 0, '1970-01-01T00:00:00.000Z', 'own-a')`;
+    yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('owner-own-a', ${orgId}, 'own-a', 'person', ${ownerCaller.personId}, 'owner',
+        '2026-11-07T00:00:00.000Z')`;
+    yield* sql`UPDATE avalon_leads SET owner_chat_id = 'own-a' WHERE org_id = ${orgId}`;
+    yield* sql`UPDATE avalon_chats SET shared_from_seq = last_seq + 1 WHERE chat_id = 'chat-a'`;
+    yield* settleCards({ orgId, chatId: "chat-a" }).pipe(Effect.provide(Hub.layer));
+    const moved = Option.getOrThrow(yield* repo.getWidget({ orgId, widgetId }));
+    assert.equal(moved.chatId, "own-a");
+    assert.deepStrictEqual(moved.awaiting, [ownerCaller.personId]);
+    const places = (yield* repo.listOpenWaiting(ownerCaller)).map((one) => [
+      one.chatId,
+      one.messageId,
+    ]);
+    assert.deepStrictEqual(places, [[moved.chatId, moved.messageId]]);
+    assert.isEmpty(yield* repo.listOpenWaiting(mate));
+  }).pipe(Effect.provide(withScheduled([waits])));
+});
+
 it.effect("an asked follow-up cancelled on its card and started again asks again, once", () => {
   const asked = makeDeferral("def-1", { on_due: "ask" });
   return Effect.gen(function* () {
@@ -3732,6 +3845,54 @@ it.effect(
     }).pipe(Effect.provide(withScheduled([followUp])));
   },
 );
+
+it.effect("a one-off's card follows its pause, resume, delete and restart in Scheduled", () => {
+  const followUp = makeDeferral("def-1", { said_by: "meera" });
+  const id = scheduledId("once", "def-1");
+  return Effect.gen(function* () {
+    yield* setup();
+    const service = yield* Scheduled.AvalonScheduled;
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO avalon_people (person_id, org_id, handle, display_name, access, created_at)
+      VALUES ('partner', ${orgId}, 'partner', 'partner', 'co_owner', 0),
+        ('meera', ${orgId}, 'meera', 'Meera', 'member', 0)`;
+    const as = (personId: string) =>
+      ({ _tag: "person", orgId, personId: AvalonPersonId.make(personId) }) as const;
+    yield* (yield* TriggerService.AvalonTriggerService).syncItem(followUp);
+    yield* sql`INSERT INTO avalon_chat_members (member_id, org_id, chat_id, principal_kind, person_id,
+        role, joined_at)
+      VALUES ('member-meera', ${orgId}, 'chat-a', 'person', 'meera', 'member',
+        '2026-11-07T00:00:00.000Z')`;
+    assert.notProperty(yield* cardOf("def-1"), "paused");
+
+    // The owner pauses Meera's: her card says so and by whom, but not the note.
+    yield* service.pause(ownerCaller, { orgId, id, note: "Invented private note" });
+    const [owner] = yield* sql<{ name: string }>`SELECT display_name AS name FROM avalon_people
+      WHERE org_id = ${orgId} AND person_id = ${ownerCaller.personId}`;
+    const held = { by: { personId: ownerCaller.personId, name: owner!.name } };
+    const paused = yield* cardOf("def-1");
+    assert.deepStrictEqual(paused.paused, held);
+    assert.notInclude(JSON.stringify(paused), "Invented private note");
+    assert.deepStrictEqual(paused.actions, ["undo"]);
+    yield* service.resume(ownerCaller, { orgId, id });
+    assert.notProperty(yield* cardOf("def-1"), "paused");
+
+    // Delete promises Start again only to those its card will offer it.
+    const startsAgain = Effect.fn("test.startsAgain")(function* (personId: string) {
+      return (yield* service.get(as(personId), { orgId, id })).item.startsAgain;
+    });
+    assert.isTrue(yield* startsAgain("meera"));
+    assert.isTrue(yield* startsAgain(ownerCaller.personId));
+    assert.isUndefined(yield* startsAgain("partner"));
+
+    // Restarted by someone who can't lift the owner's pause, it stays paused and says so.
+    yield* service.pause(ownerCaller, { orgId, id });
+    yield* service.delete(as("meera"), { orgId, id });
+    assert.deepInclude(yield* cardOf("def-1"), { closed: "cancelled", actions: ["start_again"] });
+    assert.equal(outcome(yield* tap("start_again", "meera")), "ok");
+    assert.deepStrictEqual((yield* cardOf("def-1")).paused, held);
+  }).pipe(Effect.provide(withScheduled([followUp])));
+});
 
 it.effect(
   "an armed follow-up keeps the event it was set from, so its due turn can name who set it",

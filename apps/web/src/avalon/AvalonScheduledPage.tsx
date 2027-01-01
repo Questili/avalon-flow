@@ -10,6 +10,7 @@ import {
   AVALON_SCHEDULED,
   avalonScheduledAllowance,
   avalonScheduledCheckInId,
+  avalonScheduledDeleteAsk,
   avalonScheduledDraft,
   avalonScheduledDraftProblem,
   avalonScheduledEditInput,
@@ -21,6 +22,7 @@ import {
   avalonScheduledPauseNoteShown,
   avalonScheduledRefusal,
   avalonScheduledRepeat,
+  avalonScheduledResume,
   avalonScheduledSaid,
   avalonScheduledSaidShown,
   avalonScheduledSorted,
@@ -46,6 +48,7 @@ import type {
   AvalonScheduledRow,
 } from "@t3tools/contracts/avalonScheduled";
 import { formatAvalonWhen } from "@t3tools/contracts/avalonWhen";
+import { Link } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
@@ -99,7 +102,12 @@ import { useAvalonPageTitle } from "./avalonPageTitle";
 const ROW =
   "flex w-full min-w-0 items-start gap-3 rounded-md px-2 py-2.5 text-start outline-none ring-ring hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset";
 
-const STATUS_BADGE = { paused: "warning", waits: "info", failed: "error" } as const;
+const STATUS_BADGE = {
+  decides: "warning",
+  paused: "warning",
+  waits: "info",
+  failed: "error",
+} as const;
 
 function StatusBadge(props: { readonly status: AvalonScheduledStatus }) {
   if (props.status === null) return null;
@@ -473,8 +481,11 @@ function ScheduledItem(
       </AvalonWait>
     );
   } else {
+    const resume = avalonScheduledResume(detail.item.pause?.note);
     content = (
       <ItemDetail
+        environmentId={environmentId}
+        orgId={orgId}
         detail={detail}
         now={props.now}
         busy={busy !== null}
@@ -491,8 +502,8 @@ function ScheduledItem(
         }
         onResume={() =>
           void (checkIn === null
-            ? act(run.resume, m(AVALON_SCHEDULED.resumed), false, false)
-            : actOnCheckIn("turn_on", m(AVALON_SCHEDULED.resumed)))
+            ? act(run.resume, m(resume.done), false, false)
+            : actOnCheckIn("turn_on", m(resume.done)))
         }
         onRunNow={() =>
           void (checkIn === null
@@ -552,12 +563,7 @@ function ScheduledItem(
       <AvalonConfirm
         ask={
           asking === "delete"
-            ? {
-                title: m(AVALON_SCHEDULED.deleteTitle),
-                detail: m(AVALON_SCHEDULED.deleteDetail),
-                action: m(AVALON_SCHEDULED.delete),
-                destructive: true,
-              }
+            ? { ...avalonScheduledDeleteAsk(m, detail?.item), destructive: true }
             : null
         }
         onConfirm={() => void act(run.delete, m(AVALON_SCHEDULED.deleted), true)}
@@ -599,23 +605,26 @@ function ScheduledItem(
   );
 }
 
-function ItemDetail(props: {
-  readonly detail: AvalonScheduledDetail;
-  readonly now: number;
-  readonly busy: boolean;
-  readonly starting: boolean;
-  /** An owner's check-in, edited in its own form. */
-  readonly editable: boolean;
-  readonly problem: string | null;
-  readonly said: string | null;
-  readonly onPause: () => void;
-  readonly onResume: () => void;
-  readonly onRunNow: () => void;
-  readonly onEdit: () => void;
-  readonly onDelete: () => void;
-}) {
+function ItemDetail(
+  props: AvalonWorkTarget & {
+    readonly detail: AvalonScheduledDetail;
+    readonly now: number;
+    readonly busy: boolean;
+    readonly starting: boolean;
+    /** An owner's check-in, edited in its own form. */
+    readonly editable: boolean;
+    readonly problem: string | null;
+    readonly said: string | null;
+    readonly onPause: () => void;
+    readonly onResume: () => void;
+    readonly onRunNow: () => void;
+    readonly onEdit: () => void;
+    readonly onDelete: () => void;
+  },
+) {
   const m = useMessages();
   const { item, words, runs } = props.detail;
+  const card = item.decision?.card ?? null;
   const status = avalonScheduledStatus(
     props.starting && item.runState === undefined ? { ...item, runState: "starting" } : item,
     m,
@@ -647,7 +656,7 @@ function ItemDetail(props: {
       ? []
       : [[m(AVALON_SCHEDULED.chat), item.destination.name] as const]),
   ];
-  const anyAction = can.pause || can.resume || can.runNow || canEdit || can.delete;
+  const anyAction = card !== null || can.pause || can.resume || can.runNow || canEdit || can.delete;
   return (
     <>
       {status === null ? null : (
@@ -660,9 +669,27 @@ function ItemDetail(props: {
       )}
       {anyAction ? (
         <div className="flex flex-wrap gap-2">
+          {card === null ? null : (
+            <Button
+              size="sm"
+              render={
+                <Link
+                  to="/avalon/$environmentId/$orgId/$chatId"
+                  params={{
+                    environmentId: props.environmentId,
+                    orgId: props.orgId,
+                    chatId: card.chatId,
+                  }}
+                  search={{ message: card.messageId }}
+                />
+              }
+            >
+              {m(AVALON_SCHEDULED.openCard)}
+            </Button>
+          )}
           {can.resume ? (
             <Button size="sm" disabled={props.busy} onClick={props.onResume}>
-              {m(AVALON_SCHEDULED.resume)}
+              {m(avalonScheduledResume(item.pause?.note).action)}
             </Button>
           ) : null}
           {can.runNow ? (

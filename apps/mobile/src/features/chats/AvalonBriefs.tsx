@@ -13,7 +13,6 @@ import {
   avalonWeeklyBrief,
 } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
-import { AVALON_SCHEDULED } from "@t3tools/client-runtime/avalon/avalonScheduled";
 import { avalonSameTimeZone } from "@t3tools/client-runtime/avalon/avalonTimeZone";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -136,11 +135,8 @@ function Briefs(
               icon={brief.on ? "clock" : "moon"}
               label={avalonBriefTitle(brief)}
               valuePosition="below"
-              // Off reads "Paused", as Scheduled calls the same item.
               value={[
-                brief.on
-                  ? avalonBriefLine(brief, undefined, m)
-                  : `${m(AVALON_SCHEDULED.paused)} · ${avalonBriefLine({ ...brief, on: true }, undefined, m)}`,
+                avalonBriefLine(brief, undefined, m),
                 separateZone && zone !== null ? AVALON_CHECK_INS.zone(zone) : null,
                 avalonCoveredLine(brief),
               ]
@@ -182,7 +178,7 @@ export type AvalonBriefFormParams = {
   readonly scheduledTitle?: string;
 };
 
-/** One brief's time, its days for the morning one, and on or off for the others and a page. */
+/** One brief's time, whether it is on, and its days for the morning one. */
 export function AvalonBriefFormScreen({ route }: StaticScreenProps<AvalonBriefFormParams>) {
   const target = targetOf(route.params);
   if (target === null) return <FormMessage title={AVALON_BRIEFS.title}>{NO_LINK}</FormMessage>;

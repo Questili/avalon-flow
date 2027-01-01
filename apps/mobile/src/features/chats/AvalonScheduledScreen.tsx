@@ -1,11 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AvalonBriefsSection } from "./AvalonBriefs";
+import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_CHECK_INS } from "@t3tools/client-runtime/avalon/avalonCheckIns";
 import { avalonHostLacksCall, avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import {
   AVALON_SCHEDULED,
   avalonScheduledAllowance,
+  avalonScheduledDeleteAsk,
   avalonScheduledEmpty,
   avalonScheduledLine,
   avalonScheduledName,
@@ -14,6 +16,7 @@ import {
   avalonScheduledPauseNoteShown,
   avalonScheduledRefusal,
   avalonScheduledRepeat,
+  avalonScheduledResume,
   avalonScheduledSaid,
   avalonScheduledSaidShown,
   avalonScheduledSorted,
@@ -67,7 +70,14 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
-import { AvalonWorkLoading, useAvalonAskBeforeDiscard } from "./components/AvalonWorkPieces";
+import {
+  askAvalonDiscard,
+  AvalonWorkLoading,
+  AvalonWorkStaleNotice,
+  useAvalonAskBeforeDiscard,
+} from "./components/AvalonWorkPieces";
+import { sayAvalonEngineDone } from "./engine/engineDone";
+import { EngineDoneToast } from "./engine/EngineDoneToast";
 import { AvalonScheduledEditView } from "./AvalonScheduledEdit";
 import { useAvalonHostAt } from "./state/useAvalonHost";
 import { avalonScheduled } from "./state/avalonScheduled";
@@ -95,10 +105,31 @@ const noBriefs = Atom.make(AsyncResult.initial<AvalonBriefsResult, unknown>());
 const noCheckIns = Atom.make(AsyncResult.initial<AvalonCheckInsResult, unknown>());
 
 const STATUS_CLASS: Record<NonNullable<AvalonScheduledStatus>["tone"], string> = {
+  decides: "text-warning-foreground",
   paused: "text-warning-foreground",
   waits: "text-foreground-muted",
   failed: "text-danger-foreground",
 };
+
+/** When what is on screen was read; null when nothing is. */
+const readAtOf = (result: AsyncResult.AsyncResult<unknown, unknown>) =>
+  AsyncResult.isSuccess(result)
+    ? result.timestamp
+    : AsyncResult.isFailure(result)
+      ? Option.getOrNull(Option.map(result.previousSuccess, (held) => held.timestamp))
+      : null;
+
+/** Nothing was read before the connection went. */
+function AvalonScheduledOffline() {
+  const m = useMessages();
+  return (
+    <EmptyState
+      variant="plain"
+      title={m(AVALON_OFFLINE_PAGE.title)}
+      detail={m(AVALON_OFFLINE_PAGE.detail)}
+    />
+  );
+}
 
 /** Scheduled on the phone: the same list as the web's, each item opening as a page of its own. */
 export function AvalonScheduledScreen({ route }: StaticScreenProps<AvalonScheduledParams>) {
@@ -134,6 +165,8 @@ function AvalonScheduledFrame(props: {
   readonly onBack: () => void;
   readonly onRefresh?: () => void;
   readonly refreshing?: boolean;
+  /** Said over the page, such as what was just deleted. */
+  readonly over?: ReactNode;
   readonly children: ReactNode;
 }) {
   const { onRefresh } = props;
@@ -164,6 +197,7 @@ function AvalonScheduledFrame(props: {
           {props.children}
         </AvalonScrollView>
       </ScreenContent>
+      {props.over}
     </View>
   );
 }
@@ -193,13 +227,8 @@ function AvalonScheduledList(
     );
 
   let body: ReactNode;
-  if (link === "offline") {
-    // Rows read before the drop would offer Pause and Resume the host can't answer.
-    const empty = {
-      title: AVALON_SCHEDULED.reconnectingTitle,
-      detail: AVALON_SCHEDULED.reconnectingDetail,
-    };
-    body = <EmptyState variant="plain" title={m(empty.title)} detail={m(empty.detail)} />;
+  if (link === "offline" && listed === null) {
+    body = <AvalonScheduledOffline />;
   } else if (AsyncResult.isFailure(result) && listed === null) {
     body = avalonHostLacksCall(result.cause) ? (
       <>
@@ -254,8 +283,16 @@ function AvalonScheduledList(
       title={m(AVALON_SCHEDULED.title)}
       onBack={() => navigation.goBack()}
       onRefresh={refresh}
-      refreshing={result.waiting && listed !== null}
+      refreshing={result.waiting && listed !== null && link !== "offline"}
+      over={<EngineDoneToast target={{ environmentId, orgId }} />}
     >
+      {listed !== null && (link === "offline" || AsyncResult.isFailure(result)) ? (
+        <AvalonWorkStaleNotice
+          environmentId={environmentId}
+          onRetry={refresh}
+          readAt={readAtOf(result)}
+        />
+      ) : null}
       {avalonScheduledOffersEveryone(listed, scope) ? (
         <AvalonSegmentedControl
           options={[
@@ -379,9 +416,8 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
   const [starting, setStarting] = useState(false);
   const [editing, setEditing] = useState<AvalonScheduledDraft | null>(null);
   const [opened, setOpened] = useState<AvalonScheduledDraft | null>(null);
-  useAvalonAskBeforeDiscard(
-    editing !== null && opened !== null && avalonFormTyped(opened, editing),
-  );
+  const typed = editing !== null && opened !== null && avalonFormTyped(opened, editing);
+  useAvalonAskBeforeDiscard(typed, undefined, editing !== null && busy);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<AvalonScheduledSaid | null>(null);
   const refresh = () => {
@@ -410,21 +446,17 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
       setProblem(avalonScheduledRefusal(squashAtomCommandFailure(answer), m));
       return false;
     }
-    if (gone) navigation.goBack();
-    else setSaid(avalonScheduledSaid(done, detail?.item ?? null, paused));
+    if (gone) {
+      sayAvalonEngineDone({ environmentId, orgId }, done, null);
+      navigation.goBack();
+    } else setSaid(avalonScheduledSaid(done, detail?.item ?? null, paused));
     return true;
   };
   const key = { environmentId, input: { orgId, id } };
 
   let content: ReactNode;
-  if (link === "offline") {
-    content = (
-      <EmptyState
-        variant="plain"
-        title={m(AVALON_SCHEDULED.reconnectingTitle)}
-        detail={m(AVALON_SCHEDULED.reconnectingDetail)}
-      />
-    );
+  if (link === "offline" && detail === null) {
+    content = <AvalonScheduledOffline />;
   } else if (detail === null && AsyncResult.isFailure(result)) {
     content = (
       <AvalonLoadFailed
@@ -442,12 +474,17 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
         zone={detail.item.timeZone}
         around={detail.item.around === true}
         busy={busy}
+        offline={link === "offline"}
         problem={problem}
         onChange={setEditing}
         onDismissProblem={() => setProblem(null)}
         onCancel={() => {
-          setProblem(null);
-          setEditing(null);
+          const close = () => {
+            setProblem(null);
+            setEditing(null);
+          };
+          if (typed) askAvalonDiscard(close);
+          else close();
         }}
         onSave={() =>
           void act(
@@ -464,12 +501,14 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
   } else {
     // A check-in keeps its own editor and Run now; any other item uses Scheduled's, as on the web.
     const draft = checkIn === null ? avalonScheduledDraft(detail.item, detail.words) : null;
+    const card = detail.item.decision?.card ?? null;
     content = (
       <AvalonScheduledItemView
         detail={detail}
         starting={starting}
         now={now}
-        busy={busy}
+        // What was read stays; nothing can be changed until the connection is back.
+        busy={busy || link === "offline"}
         problem={problem}
         said={avalonScheduledSaidShown(said, detail.item)}
         onEdit={
@@ -546,7 +585,7 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
                     environmentId,
                     input: { orgId, scheduleId: checkIn.scheduleId, action: "turn_on" },
                   }),
-            m(AVALON_SCHEDULED.resumed),
+            m(avalonScheduledResume(detail.item.pause?.note).done),
             false,
           )
         }
@@ -563,17 +602,29 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
             true,
           )
         }
-        onDelete={() =>
+        onOpenCard={
+          card === null
+            ? null
+            : () =>
+                navigation.navigate("AvalonChat", {
+                  environmentId,
+                  orgId,
+                  chatId: card.chatId,
+                  message: card.messageId,
+                })
+        }
+        onDelete={() => {
+          const ask = avalonScheduledDeleteAsk(m, detail.item);
           Dialog.confirm({
-            title: m(AVALON_SCHEDULED.deleteTitle),
-            message: m(AVALON_SCHEDULED.deleteDetail),
+            title: ask.title,
+            message: ask.detail,
             cancelText: m(AVALON_SCHEDULED.cancel),
-            confirmText: m(AVALON_SCHEDULED.delete),
+            confirmText: ask.action,
             destructive: true,
             onConfirm: () =>
               void act(() => run.delete(key), m(AVALON_SCHEDULED.deleted), null, true),
-          })
-        }
+          });
+        }}
       />
     );
   }
@@ -583,8 +634,15 @@ function AvalonScheduledItem(props: AvalonWorkTarget & { readonly id: AvalonSche
       title={detail === null ? m(AVALON_SCHEDULED.title) : avalonScheduledName(detail.item)}
       onBack={() => navigation.goBack()}
       onRefresh={refresh}
-      refreshing={result.waiting && detail !== null}
+      refreshing={result.waiting && detail !== null && link !== "offline"}
     >
+      {detail !== null && (link === "offline" || AsyncResult.isFailure(result)) ? (
+        <AvalonWorkStaleNotice
+          environmentId={environmentId}
+          onRetry={refresh}
+          readAt={readAtOf(result)}
+        />
+      ) : null}
       {content}
       {link !== "offline" &&
       detail &&
@@ -616,6 +674,8 @@ export function AvalonScheduledItemView(props: {
     readonly onPress: () => void;
   } | null;
   readonly onDismissProblem: () => void;
+  /** Opens the card whose decision this person can make; null when there is none. */
+  readonly onOpenCard?: (() => void) | null;
   readonly onPause: () => void;
   readonly onResume: () => void;
   readonly onDelete: () => void;
@@ -660,12 +720,25 @@ export function AvalonScheduledItemView(props: {
           </Text>
         ) : null}
       </View>
-      {can.resume || can.pause || can.delete || onEdit || props.onChangeTime || props.runNow ? (
+      {props.onOpenCard ||
+      can.resume ||
+      can.pause ||
+      can.delete ||
+      onEdit ||
+      props.onChangeTime ||
+      props.runNow ? (
         <View className="flex-row flex-wrap gap-2">
+          {props.onOpenCard ? (
+            <Button
+              tone="primary"
+              label={m(AVALON_SCHEDULED.openCard)}
+              onPress={props.onOpenCard}
+            />
+          ) : null}
           {can.resume ? (
             <Button
               tone="primary"
-              label={m(AVALON_SCHEDULED.resume)}
+              label={m(avalonScheduledResume(item.pause?.note).action)}
               disabled={props.busy}
               onPress={props.onResume}
             />

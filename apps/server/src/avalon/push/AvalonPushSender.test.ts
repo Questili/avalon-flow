@@ -615,6 +615,21 @@ describe("AvalonPushSender", () => {
         "aps.alert": { title: "Payments team", body: "A deferred task is due soon." },
       });
 
+      // One whose time came asks by its title, not by the words it was first set with.
+      apns.sent.length = 0;
+      const decides = yield* postWidget(
+        sql,
+        "deferral",
+        { phase: "asked", title: "Ship it" },
+        [member],
+        "Deferred to Fri, 13 Nov, 9:00 am. I'll start it then.",
+      );
+      yield* notify({ _tag: "widget", orgId, widgetId: decides });
+      assert.deepStrictEqual(categories(apns.sent), ["kin.message"]);
+      assert.deepNestedInclude(apns.sent[0]?.payload, {
+        "aps.alert": { title: "Payments team", body: "Ship it" },
+      });
+
       // A question card with no message of its own says what it asks, in the card's words.
       apns.sent.length = 0;
       const asked = yield* postWidget(

@@ -539,7 +539,9 @@ const waitingColumns = `${waitingBaseColumns},
  (SELECT a.ask_id FROM avalon_asks a WHERE a.org_id = avalon_waiting.org_id
     AND a.widget_id = avalon_waiting.widget_id) AS "askId",
  (SELECT CASE WHEN a.due_woken_at IS NOT NULL THEN 'Due' END FROM avalon_asks a
-    WHERE a.org_id = avalon_waiting.org_id AND a.widget_id = avalon_waiting.widget_id) AS "status", (SELECT json_extract(g.state_json, '$.question') FROM avalon_widgets g WHERE g.widget_id = avalon_waiting.widget_id) AS "question",
+    WHERE a.org_id = avalon_waiting.org_id AND a.widget_id = avalon_waiting.widget_id) AS "status", (SELECT CASE WHEN g.type = 'deferral' THEN NULLIF(trim(json_extract(g.state_json, '$.title')), '')
+    ELSE json_extract(g.state_json, '$.question') END
+    FROM avalon_widgets g WHERE g.widget_id = avalon_waiting.widget_id) AS "question",
  COALESCE((SELECT json_object('agent', COALESCE(l.name, a.display_name, q.agent_id),
    'default', CASE WHEN q.safe = 1 THEN q.default_label END,
    'by', strftime('%Y-%m-%dT%H:%M:%fZ', q.due_at / 1000.0, 'unixepoch'),
@@ -580,6 +582,8 @@ const waitingColumnsFor = (sql: SqlClient.SqlClient, viewer: Statement.Fragment)
  (SELECT json_object('detail', json_extract(g.state_json, '$.detail'),
     'askedBy', json_extract(g.state_json, '$.askedBy'), 'whileOpen', json_extract(g.state_json, '$.whileOpen'))
   FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id AND g.widget_id = avalon_waiting.widget_id
+    -- A follow-up's card keeps who asked as a person, and its title says the rest.
+    AND g.type <> 'deferral'
     AND json_extract(g.state_json, '$.send') IS NULL
     AND (EXISTS (SELECT 1 FROM avalon_messages WHERE ${asking})
       OR EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = g.org_id AND a.widget_id = g.widget_id
@@ -1403,6 +1407,9 @@ const make = Effect.gen(function* () {
           AND p.widget_id = avalon_waiting.widget_id AND json_extract(p.plan_json, '$.kind') IN ('private_send', 'private_keep'))
         AND NOT EXISTS (SELECT 1 FROM avalon_asks a WHERE a.org_id = avalon_waiting.org_id
           AND a.widget_id = avalon_waiting.widget_id AND a.recipient = 'person')
+        -- A follow-up's decision is in its person's own chat: everyone's Scheduled lists it.
+        AND NOT EXISTS (SELECT 1 FROM avalon_widgets g WHERE g.org_id = avalon_waiting.org_id
+          AND g.widget_id = avalon_waiting.widget_id AND g.type = 'deferral')
         AND EXISTS (SELECT 1 FROM avalon_people o WHERE o.org_id = avalon_waiting.org_id
           AND o.person_id = avalon_waiting.person_id AND o.removed_at IS NULL
           AND ${sql.literal(isOwnerLevelSql("o"))})

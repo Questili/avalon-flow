@@ -19,7 +19,6 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import * as Repository from "../chat/AvalonChatRepository.ts";
 import { textLocale } from "../work/companyProfile.ts";
 import { ownerZone } from "../work/recordRows.ts";
 import {
@@ -36,7 +35,6 @@ import {
   makeDeferralStarter,
   nextMondayDue,
   RESTARTER_LEFT,
-  START_AGAIN_ACTIONS,
 } from "../triggers/deferrals.ts";
 
 /** A deferral's committed item as a tap found it, or none when it is gone. */
@@ -118,7 +116,6 @@ export const applyDeferralTap = Effect.fn("AvalonDeferralCard.apply")(function* 
   now: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const repo = yield* Repository.AvalonChatRepository;
   const { card, action } = tap;
   const orgId = widget.orgId;
   const itemId = AvalonMemoryItemId.make(card.itemId);
@@ -255,17 +252,7 @@ export const applyDeferralTap = Effect.fn("AvalonDeferralCard.apply")(function* 
         now,
       );
       const cards = yield* makeDeferralCards;
-      const at = iso(now);
-      const closed = yield* repo.updateWidget({
-        ...widget,
-        // Closing writes no words.
-        audience: "chat",
-        state: { ...card, actions: START_AGAIN_ACTIONS, closed: "cancelled" },
-        expectedRevision: widget.revision,
-        closedAt: at,
-        updatedAt: at,
-      });
-      yield* cards.publish({ type: "widget.updated", orgId, widget: closed });
+      yield* cards.close({ orgId, itemId, now, closed: "cancelled", restartable: true });
       return;
     }
     case "undo":

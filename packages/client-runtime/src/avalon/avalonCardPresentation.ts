@@ -45,6 +45,7 @@ import {
 import { avalonLinkLabel, avalonSafeWebUrl } from "./avalonLinks.ts";
 import { avalonMailRuleCardView } from "./avalonMailRules.ts";
 import { avalonSentences } from "./avalonScreenState.ts";
+import { avalonScheduledResume, avalonScheduledTimes } from "./avalonScheduled.ts";
 import { scheduledText } from "./scheduledText.ts";
 import { avalonZoneLabel } from "./avalonTimeZone.ts";
 import {
@@ -403,8 +404,6 @@ function reminderActions(
   return card.theirs === false ? finish : [];
 }
 
-const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-
 // Asia/Kolkata and Asia/Calcutta are one zone. So are two whose clocks agree all through the
 // coming year. Two fixed dates miss Cairo and Beirut (apart in April) and Vancouver and Los Angeles.
 const sameZone = (a: string, b: string) => {
@@ -423,35 +422,29 @@ const sameZone = (a: string, b: string) => {
   }
 };
 
-/** "Weekdays at 8:00", read in the owner's zone, which is named when this device is elsewhere. */
+/** " (India Standard Time)" after a time on the schedule's clock, where this device's reads otherwise. */
+const clockNote = (zone: string, timeZone: string | undefined) =>
+  sameZone(timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone, zone)
+    ? ""
+    : ` (${avalonZoneLabel(zone)})`;
+
+/** "Weekdays at 8:00 AM", on the schedule's own clock, as every time on its card is. */
 function scheduleLine(
   every: AvalonScheduledTaskCard["every"],
   ownerZone: string,
-  timeZone?: string,
-  around = false,
+  timeZone: string | undefined,
+  around: boolean | undefined,
+  resolve: M,
 ) {
-  const days = [...new Set(every.days)].sort((a, b) => a - b);
-  const key = days.join("");
-  const when =
-    key === "0123456"
-      ? "Every day"
-      : key === "12345"
-        ? "Weekdays"
-        : key === "06"
-          ? "Weekends"
-          : days.map((day) => WEEKDAYS[day]).join(", ");
-  const [hour, minute] = every.at.split(":");
-  const deviceZone = timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const zone = sameZone(deviceZone, ownerZone) ? "" : ` (${avalonZoneLabel(ownerZone)})`;
-  return `${when} ${around ? "around" : "at"} ${Number(hour)}:${minute}${zone}.`;
+  return `${avalonScheduledTimes(every, around, resolve)}${clockNote(ownerZone, timeZone)}.`;
 }
 
 function lastRunLine(
   run: NonNullable<AvalonScheduledTaskCard["lastRun"]>,
-  timeZone: string | undefined,
+  timeText: (ms: number) => string,
   resolve: M,
 ) {
-  const at = formatAvalonDeferralTime(Date.parse(run.at), timeZone);
+  const at = timeText(Date.parse(run.at));
   const note = run.note === undefined ? "" : clamp(run.note, 280);
   switch (run.status) {
     case "running":
@@ -482,18 +475,18 @@ export function avalonScheduledTaskCardView(
   const card = decoded.value;
   const title = clamp(card.title, 200) || "This scheduled task";
   const open = widget.closedAt === null && card.status !== "deleted";
+  const timeText = (ms: number) =>
+    `${formatAvalonDeferralTime(ms, card.timeZone)}${clockNote(card.timeZone, timeZone)}`;
   // A loose one fires somewhere in a window: its stored next run is only the window's start.
   const nextMs =
     card.nextRunAt === null || card.around === true ? null : Date.parse(card.nextRunAt);
   const lines = !open
     ? ["Deleted."]
     : [
-        scheduleLine(card.every, card.timeZone, timeZone, card.around),
+        scheduleLine(card.every, card.timeZone, timeZone, card.around, resolve),
         ...(card.status === "paused" ? [card.pauseNote ?? "Paused."] : []),
-        ...(card.status === "active" && nextMs !== null
-          ? [`Next run ${formatAvalonDeferralTime(nextMs, timeZone)}.`]
-          : []),
-        ...(card.lastRun === null ? [] : [lastRunLine(card.lastRun, timeZone, resolve)]),
+        ...(card.status === "active" && nextMs !== null ? [`Next run ${timeText(nextMs)}.`] : []),
+        ...(card.lastRun === null ? [] : [lastRunLine(card.lastRun, timeText, resolve)]),
         ...((card.overlapSkipped ?? 0) > 1
           ? [`Skipped ${card.overlapSkipped} runs in a row.`]
           : []),
@@ -515,7 +508,10 @@ export function avalonScheduledTaskCardView(
     actions: canAct
       ? // Scheduled has the rest: a run now, and Delete for one that runs.
         card.status === "paused"
-        ? [actions.resume, actions.delete]
+        ? [
+            { ...actions.resume, label: resolve(avalonScheduledResume(card.pauseNote).action) },
+            actions.delete,
+          ]
         : [actions.pause, actions.edit]
       : [],
     accessibilityLabel: avalonSentences([`Scheduled task: ${title}`, ...lines, askedBy]),
