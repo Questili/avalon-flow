@@ -102,7 +102,7 @@
   "packages/client-runtime/src/avalon/avalonChatWorking.ts": 2,
   "packages/client-runtime/src/avalon/avalonCheckIns.ts": 15,
   "packages/client-runtime/src/avalon/avalonChoicePresentation.ts": 17,
-  "packages/client-runtime/src/avalon/avalonCompanyProfile.ts": 32,
+  "packages/client-runtime/src/avalon/avalonCompanyProfile.ts": 31,
   "packages/client-runtime/src/avalon/avalonDeferralPresentation.ts": 33,
   "packages/client-runtime/src/avalon/avalonDevice.ts": 1,
   "packages/client-runtime/src/avalon/avalonDevices.ts": 10,

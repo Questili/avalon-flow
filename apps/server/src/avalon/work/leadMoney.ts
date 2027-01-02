@@ -362,7 +362,8 @@ const runProfile = Effect.fnUntraced(function* (lead: Lead, input: typeof Profil
   const { rev, updatedAt: _updatedAt, bank, ...rest } = after?.shown ?? before;
   const kept = (value: Record<string, unknown>) =>
     Object.fromEntries(Object.entries(value).filter(([, one]) => one !== null));
-  const { gstin, taxNumber, daysOff, ...others } = rest;
+  // The tool's description doesn't name a phone number, so it gives none.
+  const { gstin, taxNumber, daysOff, phone: _phone, ...others } = rest;
   const { ifsc, code, ...account } = bank;
   const region = regionOf(current.country);
   const shownBank = kept({ ...account, code: ifsc ?? code ?? null });

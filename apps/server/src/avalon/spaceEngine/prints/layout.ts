@@ -453,6 +453,7 @@ const companyOf = (
       subtitle: legal !== null && trade !== null && trade !== legal ? trade : null,
       address: carries.has("address") ? linesOf(profile.address) : [],
       lines: [
+        ...(carries.has("address") && profile.phone ? [`Phone ${profile.phone}`] : []),
         ...(carries.has("tax_number") && ids.length > 0 ? [ids.join(" · ")] : []),
         ...(carries.has("state") && details.state
           ? [`State: ${withStateCode(details.country, details.state)}`]

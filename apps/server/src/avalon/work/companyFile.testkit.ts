@@ -176,6 +176,7 @@ export const disagreements = Effect.fn("CompanyFileTest.disagreements")(function
   same("trading name", details?.trading_name, or(profile.tradeName));
   same("start day", details?.started_on, or(profile.startedOn));
   same("address", details?.address, or(profile.address));
+  same("phone", details?.phone, or(profile.phone ?? null));
   same("country", details?.country, or(profile.country));
   same("time zone", details?.time_zone, yield* requireOwnerZone(orgId));
   same("logo", details?.logo, profile.logo?.name);

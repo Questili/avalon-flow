@@ -49,6 +49,12 @@ export const AVALON_PROFILE_COPY = {
   talkHint: "Agents read this before they write to you. Only you can change it.",
   noTalk: "Not said yet",
   hoursLabel: "Working hours",
+  hoursMine: msg(
+    "Only yours, not the company's. Outside them, agents don't alert you unless you asked for something or it's urgent.",
+  ),
+  hoursTheirs: msg(
+    "Only theirs, not the company's. Outside them, agents don't alert them unless they asked for something or it's urgent.",
+  ),
   timeZoneLabel: "Time zone",
   quietLabel: "Quiet hours",
   quietHint: msg("Alerts stay silent. Messages still arrive in chat right away."),

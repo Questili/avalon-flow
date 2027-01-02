@@ -17,6 +17,9 @@ export const AVALON_PRINT_COPY = {
   send: msg({ context: "button, emails a record's page, such as an invoice" })`Send`,
   add: msg("Add"),
   lacks: (what: string) => msg`Not on this page yet: ${{ what }}.`,
+  keepsOld: msg(
+    "Your company details have changed since this got its number. It keeps the ones it had then.",
+  ),
   printNamed: (name: string) => msg`Print ${{ name }}`,
 } as const;
 

@@ -47,6 +47,8 @@ export const AvalonEnginePrintResult = Schema.Struct({
   mail: Schema.optional(AvalonEnginePrintMailHint),
   /** For an owner, while the page can't say who it is from: what it has room for and nobody has given. */
   lacks: Schema.optional(Schema.Array(Schema.Literals(["name", "address", "account"]))),
+  /** For an owner: it was numbered before the company's details changed, and keeps those of then. */
+  keepsOld: Schema.optional(Schema.Literal(true)),
 });
 export type AvalonEnginePrintResult = typeof AvalonEnginePrintResult.Type;
 

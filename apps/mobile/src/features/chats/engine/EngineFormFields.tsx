@@ -10,6 +10,7 @@ import {
   avalonClearDateTime,
   avalonCurrencyFirst,
   avalonIsSwitch,
+  avalonPlaceHint,
   avalonSwitched,
   type AvalonDraftValue,
 } from "@t3tools/client-runtime/avalon/engine/forms";
@@ -324,20 +325,29 @@ export function EngineFormField({
       );
     switch (type._tag) {
       case "text": {
-        if (type.as === "place" && type.many !== true && avalonPlaces(props.country).length > 0)
+        if (type.as === "place" && type.many !== true && avalonPlaces(props.country).length > 0) {
+          const hint = m(avalonPlaceHint(field, props.country));
           return (
-            <AvalonCodePicker
-              label={label}
-              detail={text === "" ? (mark ?? gt`Choose`) : text}
-              find={gt`Search ${{ field: label }}`}
-              clear={gt`Clear`}
-              none={gt`Nothing found`}
-              choices={(query) => avalonPlacesLike(props.country, query)}
-              chosen={(place) => place.name === text}
-              disabled={disabled}
-              onPick={(place) => onChange(place.name === text && !field.need ? "" : place.name)}
-            />
+            <>
+              <AvalonCodePicker
+                label={label}
+                detail={text === "" ? (mark ?? gt`Choose`) : text}
+                find={gt`Search ${{ field: label }}`}
+                clear={gt`Clear`}
+                none={gt`Nothing found`}
+                choices={(query) => avalonPlacesLike(props.country, query)}
+                chosen={(place) => place.name === text}
+                disabled={disabled}
+                onPick={(place) => onChange(place.name === text && !field.need ? "" : place.name)}
+              />
+              {hint === null ? null : (
+                <Text textRole="footnote" className="px-4 pb-3 text-foreground-muted">
+                  {hint}
+                </Text>
+              )}
+            </>
           );
+        }
         const keyboard = keyboardFor(type.as);
         return (
           <AvalonWorkTextField

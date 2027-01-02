@@ -349,7 +349,9 @@ function ProfileDialog(
                   ) : (
                     AVALON_COMPANY_SETTINGS.countryHelp
                   )
-                ) : undefined
+                ) : (
+                  m(field.help)
+                )
               ) : (
                 <span className="text-destructive-foreground">{fieldProblem}</span>
               );
@@ -387,7 +389,7 @@ function ProfileDialog(
                       ) : (
                         <Input
                           {...shared}
-                          type={field.day ? "date" : undefined}
+                          type={field.day ? "date" : field.phone ? "tel" : undefined}
                           autoComplete="off"
                           spellCheck={false}
                           autoCapitalize={field.code ? "characters" : undefined}

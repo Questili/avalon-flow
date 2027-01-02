@@ -114,9 +114,9 @@ for that Space.
   puts its PDF on an email to the client's contact, and nothing goes until you tap **Send** there. It
   shows for owners, while a company mailbox is connected and the record names someone to write to.
 - **An invoice, credit note, receipt or quote that went out** always prints with your company's name,
-  address, tax details and bank account as they were that day. Changing Company details, even to fix a
+  address, phone number, tax details and bank account as they were that day. Changing Company details, even to fix a
   typing mistake, changes only what you send after that. If one that went out has to say something else,
-  void it and make a new one.
+  void it and make a new one. Its PDF preview tells an owner when your details have changed since.
 - **Your own look:** ask an agent to change how a page looks, such as "make our invoices dark with a big
   serif heading". It can set the colours and fonts, how the top, the table and the totals are laid out,
   and whether whole amounts show ".00", never what a page says. You see one of your own records in it
@@ -179,13 +179,14 @@ changes.
 A Space can count the days your company works, such as time off that only costs working days or a
 reply due in two working days. Say "working days" when you ask for the Space.
 
-An owner sets them in **Settings → Company details → Working days**: the days off each week, which
+An owner sets them in **Settings → Company details → Company working days and hours**: the days off each week, which
 start as your country's usual ones, and your holidays, typed or pasted one on each line. List next
 year's holidays before people ask for those days: after the last holiday listed, only the days off
 each week are left out.
 
 Opening hours are set there too, for a Space that counts hours, such as an answer within four working
-hours. Until you set them, they are nine to five.
+hours. Until you set them, they are nine to five. They are the whole company's: each person's own working
+hours are in their Profile, and decide when agents alert them.
 
 Adding a holiday later doesn't change days already saved on a record. Days a Space works out, such as
 a reply date, move the next time someone opens it.
