@@ -1,8 +1,11 @@
 import { AvalonAgentId, AvalonChatId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineCard, AvalonEngineDraftCard } from "@t3tools/contracts/avalonEngine";
+import { AVALON_SLOW_LOAD_MS } from "@t3tools/client-runtime/avalon/avalonScreenState";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Effect from "effect/Effect";
 import type * as Atom from "effect/reactivity/Atom";
-import { describe, expect, it, vi } from "vite-plus/test";
+import * as Schema from "effect/Schema";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 const target = {
@@ -50,11 +53,6 @@ vi.mock(import("./avalonPlacesAtom"), async (importOriginal) => {
   };
 });
 
-vi.mock(import("./AvalonNewLeadButton"), async (importOriginal) => ({
-  ...(await importOriginal()),
-  avalonNewLeadTarget: () => ({ ...target, lead: null }),
-}));
-
 vi.mock(import("./avalonAgentPageLink"), async (importOriginal) => ({
   ...(await importOriginal()),
   useAvalonPaletteAgents: () =>
@@ -68,6 +66,31 @@ vi.mock(import("./avalonAgentPageLink"), async (importOriginal) => ({
     ] as never,
 }));
 
+/** How the host answers its search of files and messages, and its search of Spaces. */
+const searching = vi.hoisted(() => ({
+  files: "answers" as "answers" | "hangs" | "fails",
+  spaces: "answers" as "answers" | "fails",
+}));
+class SearchLost extends Schema.TaggedError<SearchLost>()("SearchLost", {}) {}
+vi.mock(import("@t3tools/client-runtime/avalon/engine/search"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    makeAvalonEngineSearchClient: ((runtime: never) => {
+      const client = actual.makeAvalonEngineSearchClient(runtime);
+      return {
+        ...client,
+        engineSearch: {
+          ...client.engineSearch,
+          run: () =>
+            searching.spaces === "fails"
+              ? Effect.fail(new SearchLost())
+              : Effect.succeed({ hits: [], more: false }),
+        },
+      };
+    }) as never,
+  };
+});
 const grants = vi.hoisted(() => ({ atom: null as unknown }));
 const fixture = vi.hoisted(() => {
   const chat = (chatId: string, kind: "direct" | "group", title: string | null) => ({
@@ -126,7 +149,6 @@ vi.mock(import("./useAvalonHost"), async (importOriginal) => ({
 vi.mock(import("./avalonClient"), async (importOriginal) => {
   const actual = await importOriginal();
   const { AsyncResult, Atom } = await import("effect/reactivity");
-  const Effect = await import("effect/Effect");
   const inbox = Atom.make(AsyncResult.success({ value: { chats: fixture.chats, waiting: [] } }));
   const granted = Atom.make(false).pipe(Atom.keepAlive);
   const canListRules = Atom.make(true);
@@ -150,11 +172,17 @@ vi.mock(import("./avalonClient"), async (importOriginal) => {
       search: {
         ...actual.avalonClient.search,
         run: (_registry: unknown, { input }: { input: { text: string; messages?: true } }) =>
-          Effect.succeed({
-            hits: [],
-            messages:
-              input.messages === true && input.text === "tiles" ? [fixture.message] : undefined,
-          }),
+          searching.files === "hangs"
+            ? Effect.never
+            : searching.files === "fails"
+              ? Effect.fail(new SearchLost())
+              : Effect.succeed({
+                  hits: [],
+                  messages:
+                    input.messages === true && input.text === "tiles"
+                      ? [fixture.message]
+                      : undefined,
+                }),
       },
       mailRulesList: { ...actual.avalonClient.mailRulesList, permissionAtom: () => canListRules },
       mailRuleResume: gated(actual.avalonClient.mailRuleResume),
@@ -181,7 +209,7 @@ vi.mock(import("../components/CommandPalette.logic"), async (importOriginal) => 
   };
 });
 
-import { render } from "../../test/render";
+import { fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
@@ -281,5 +309,89 @@ describe("Avalon Flow's rows in the command palette", () => {
         `/avalon/${target.environmentId}/${target.orgId}/chat-launch-room?message=message-tiles`,
       ),
     );
+  });
+
+  it("says nothing matches only once the search answered, and otherwise why and how to go on", async () => {
+    setup();
+    await using _screen = await renderPalette();
+    const nothing = page.getByText(/^No matching commands/);
+    searching.files = "hangs";
+    await userEvent.type(page.getByRole("combobox"), "zzqq");
+    await expect.element(page.getByText("Searching…")).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+
+    searching.files = "fails";
+    searching.spaces = "fails";
+    await userEvent.type(page.getByRole("combobox"), "x");
+    const again = page.getByRole("option", { name: /^Couldn't search.*Try again/ });
+    await expect.element(again).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+
+    searching.files = "answers";
+    await userEvent.click(again);
+    const spaces = page.getByRole("option", { name: /^Couldn't search Spaces/ });
+    await expect.element(spaces).toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+
+    searching.spaces = "answers";
+    await userEvent.click(spaces);
+    await expect.element(nothing).toBeVisible();
+
+    searching.files = "fails";
+    await userEvent.type(page.getByRole("combobox"), "x");
+    await expect
+      .element(page.getByRole("option", { name: /^Couldn't search files and messages/ }))
+      .toBeVisible();
+    await expect.element(nothing).not.toBeInTheDocument();
+  });
+
+  it("never says nothing matches before there is a company to ask", async () => {
+    setup();
+    await using _screen = await renderPalette();
+    const { host } = fixture;
+    onTestFinished(() => {
+      fixture.host = host;
+      searching.files = "answers";
+    });
+    const pending = { _tag: "pending" };
+    const looking = "Searching…";
+    const offline = "Avalon Flow is offline";
+    const busy = {
+      probe: { _tag: "error", message: "", transient: true },
+      said: "Avalon Flow isn't answering right now. Try again in a moment.",
+    };
+    for (const [now, said] of [
+      [{ _tag: "searching" }, looking],
+      [{ ...host, connected: false, probe: pending }, offline],
+      [{ ...host, connected: false, connecting: true, probe: pending }, looking],
+      [{ ...host, connected: false }, offline],
+      [{ ...host, probe: pending }, looking],
+      [{ _tag: "none", unreachable: true }, offline],
+      [{ ...host, probe: busy.probe }, busy.said],
+    ] as const) {
+      fixture.host = now as never;
+      await userEvent.type(page.getByRole("combobox"), "zq");
+      await expect.element(page.getByRole("listbox").getByText(said)).toBeVisible();
+      expect(page.getByText("Couldn't search").query() === null).toBe(said === looking);
+      await expect.element(page.getByText(/^No matching commands/)).not.toBeInTheDocument();
+    }
+
+    // Tries to connect, or a server that is stuck, end "Searching…" after ten seconds.
+    using _timers = fakeTimers({ shouldAdvanceTime: true });
+    searching.files = "hangs";
+    for (const [now, said] of [
+      [{ ...host, connected: false, connecting: true }, busy.said],
+      [host, "This is taking longer than usual."],
+    ] as const) {
+      fixture.host = now as never;
+      await userEvent.type(page.getByRole("combobox"), "zq");
+      await expect
+        .poll(() => {
+          vi.advanceTimersByTime(AVALON_SLOW_LOAD_MS);
+          return page.getByRole("listbox").getByText(said).query();
+        })
+        .toBeVisible();
+      await expect.element(page.getByText(looking)).not.toBeInTheDocument();
+    }
   });
 });

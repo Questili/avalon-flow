@@ -1,5 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
+  AVALON_BUSY,
+  AVALON_HOST_OFFLINE,
+  AVALON_READ_COPY,
+  AVALON_RETRY,
+  avalonFailure,
+} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
   AVALON_SEARCH,
   AVALON_SEARCH_LIMIT,
   AVALON_SEARCH_MESSAGES,
@@ -7,11 +14,13 @@ import {
   avalonSearchMessageRow,
 } from "@t3tools/client-runtime/avalon/avalonDocs";
 import { AVALON_GUIDE_COPY } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { AVALON_MEMORY_ENTRY_SUMMARY } from "@t3tools/client-runtime/avalon/avalonMemoryScreen";
 import { AvalonDocSectionId } from "@t3tools/contracts/avalonChat";
 import { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
+import { useAvalonSlowRefresh } from "@t3tools/client-runtime/avalon/react/useAvalonSlowRefresh";
 import { useGT, useMessages } from "gt-react";
 import {
   BookOpenIcon,
@@ -21,6 +30,7 @@ import {
   MessageSquareIcon,
   MessagesSquareIcon,
   ScrollTextIcon,
+  SearchIcon,
   UserRoundPlusIcon,
   UsersIcon,
 } from "lucide-react";
@@ -32,6 +42,7 @@ import {
   ITEM_ICON_CLASS,
 } from "../components/CommandPalette.logic";
 import { useAvalonEnginePalette } from "./engine/useEnginePalette";
+import { Spinner } from "../components/ui/spinner";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useAvalonPaletteAgents, useOpenAvalonAgentPage } from "./avalonAgentPageLink";
 import { avalonClient } from "./avalonClient";
@@ -80,7 +91,8 @@ export function useAvalonPalette(input: {
   const avalonCreateRows = useAvalonCreateRows(inAvalon);
   const gt = useGT();
   const m = useMessages();
-  const avalonNewLead = avalonNewLeadTarget(useAvalonHost());
+  const avalonHost = useAvalonHost();
+  const avalonNewLead = avalonNewLeadTarget(avalonHost);
   const canCreateAvalonLead = useAtomValue(
     avalonNewLead === null
       ? noAvalonLeadPermissionAtom
@@ -109,16 +121,13 @@ export function useAvalonPalette(input: {
     !input.isActionsOnly && input.query.trim() !== "",
   );
   const openAvalonAgentPage = useOpenAvalonAgentPage();
-  const {
-    hits: avalonHits,
-    messages: avalonMessages,
-    memoryMissed,
-    moreMessages,
-  } = useAvalonPaletteHits(avalonNewLead, avalonPaletteQuery(input.query));
+  const avalonWords = avalonPaletteQuery(input.query);
+  const avalonSearch = useAvalonPaletteHits(avalonNewLead, avalonWords);
+  const { hits: avalonHits, messages: avalonMessages, memoryMissed, moreMessages } = avalonSearch;
   const avalonEnginePalette = useAvalonEnginePalette({
     target: avalonNewLead,
     pathname: input.pathname,
-    query: avalonPaletteQuery(input.query),
+    query: avalonWords,
     enabled: avalonNewLead !== null,
   });
 
@@ -338,6 +347,79 @@ export function useAvalonPalette(input: {
           };
         });
 
+  const searches = [avalonSearch, avalonEnginePalette];
+  const link = avalonHostLink(avalonHost);
+  const probe = avalonHost._tag === "host" ? avalonHost.probe._tag : null;
+  // No company to ask yet: still connecting, or an Avalon that hasn't said who is here.
+  const arriving =
+    avalonNewLead === null &&
+    inAvalon &&
+    (link === "connecting" || (link === "connected" && probe === "pending"));
+  const looking =
+    avalonWords !== "" && (arriving || searches.some(({ stands }) => stands._tag === "looking"));
+  // Tries to connect can come most of a minute apart, and nobody should read "Searching…" that long.
+  const slow = useAvalonSlowRefresh(looking);
+
+  // The palette calls an empty list a search that matched nothing, so one that is still looking or
+  // couldn't look says so as a row of its own.
+  const standingItem = (): CommandPaletteActionItem | null => {
+    const row = (title: string, more: Partial<CommandPaletteActionItem> = {}) => ({
+      kind: "action" as const,
+      value: "avalon-hit:standing",
+      searchTerms: [input.query],
+      title,
+      icon: <SearchIcon className={ITEM_ICON_CLASS} />,
+      disabled: true,
+      run: async () => {},
+      ...more,
+    });
+    if (avalonWords === "") return null;
+    if (looking && !(slow && arriving))
+      return row(m(slow ? AVALON_READ_COPY.slow : AVALON_SEARCH.looking), {
+        icon: <Spinner size="sm" tone="muted" />,
+      });
+    if (avalonNewLead === null) {
+      if (!inAvalon) return null;
+      if (arriving || probe === "error")
+        return row(m(AVALON_SEARCH.failed), { description: m(AVALON_BUSY) });
+      const unreachable = avalonHost._tag === "none" && avalonHost.unreachable === true;
+      return link === "offline" && (probe !== null || unreachable)
+        ? row(m(AVALON_SEARCH.failed), { description: m(AVALON_HOST_OFFLINE) })
+        : null;
+    }
+    const failed = searches.flatMap(({ stands, retry }) =>
+      stands._tag === "failed"
+        ? [{ why: avalonFailure(stands.cause, "", undefined, m), retry }]
+        : [],
+    );
+    const again = failed.filter(({ why }) => why.retry);
+    const said = again[0] ?? failed[0];
+    if (said === undefined) return null;
+    const missed =
+      failed.length === searches.length
+        ? AVALON_SEARCH.failed
+        : avalonSearch.stands._tag === "failed"
+          ? AVALON_SEARCH.filesFailed
+          : AVALON_SEARCH.spacesFailed;
+    return row(m(missed), {
+      description: said.why.text.trim(),
+      descriptionBelow: true,
+      ...(again.length === 0
+        ? {}
+        : {
+            disabled: false,
+            keepOpen: true,
+            titleTrailingContent: (
+              <span className="shrink-0 text-xs font-medium">{m(AVALON_RETRY)}</span>
+            ),
+            run: async () => {
+              for (const { retry } of again) retry();
+            },
+          }),
+    });
+  };
+  const standing = standingItem();
+
   const avalonGroups = (inView: boolean): CommandPaletteGroup[] =>
     [
       ...(inView || avalonEnginePalette.searchGroup === null
@@ -367,6 +449,11 @@ export function useAvalonPalette(input: {
                 },
               ]),
         ],
+      },
+      {
+        value: "avalon-search-standing",
+        label: "",
+        items: inView || standing === null ? [] : [standing],
       },
     ].filter((group) => group.items.length > 0);
 

@@ -49,7 +49,11 @@ export const AVALON_SPACE_COPY = {
   noAccessTitle: msg("This Space isn't open to you"),
   noAccessDetail: msg("An owner can open it to you."),
   askToOpen: msg({ context: "button, asks an owner to let this person open a Space" })`Ask`,
-  askedToOpen: msg("Asked. It opens here once an owner says yes."),
+  // The host answers the same whether it asked an owner, one said no before, or there is no such
+  // Space, so this may claim none of them.
+  askedToOpen: msg(
+    "Got it. Only an owner can open this to you. If it stays closed, message one of them.",
+  ),
   dragHint: msg("Drag a card to another column, or press Shift and an arrow key, to move it."),
   showMore: msg("Show more"),
   showAll: msg("Show all"),
