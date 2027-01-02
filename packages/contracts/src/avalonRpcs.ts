@@ -514,6 +514,7 @@ const AVALON_RPC_ACCESS = {
   "avalon.files.activity": "person",
   "avalon.files.subscribe": "person",
   "avalon.files.reach": "person",
+  "avalon.files.readers": "person",
   // Deleting for good and who may open a folder or a file: owner level or Files handover.
   "avalon.files.emptyTrash": avalonHandoverAccess("files"),
   "avalon.files.setAudience": avalonHandoverAccess("files"),
@@ -909,6 +910,7 @@ export const AVALON_RPC_AGGREGATES = {
   "avalon.files.activity": "avalon-files",
   "avalon.files.subscribe": "avalon-files",
   "avalon.files.reach": "avalon-files",
+  "avalon.files.readers": "avalon-files",
   "avalon.work.looked": "avalon-work",
   "avalon.work.companyProfile": "avalon-work",
   "avalon.work.companyFile": "avalon-work",

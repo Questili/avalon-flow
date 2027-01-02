@@ -84,6 +84,7 @@ vi.mock(import("./useAvalonFiles"), async () => {
     useAvalonFilesDisplay: hooks.useAvalonFilesDisplay,
     useAvalonRecentFiles: hooks.useAvalonRecentFiles,
     useAvalonFilesSearch: hooks.useAvalonFilesSearch,
+    useAvalonFolderReaders: () => null,
     uploadAvalonFile: (async () => {
       throw new Error("not in this test");
     }) as never,
@@ -336,10 +337,15 @@ describe("Files, rename", () => {
       },
     ];
     await using _screen = await render(filesPage());
-    // Restricted doc has no menu button when rename/move/trash are all refused and not owners-only.
+    // With rename, move and trash all refused, the doc's menu holds only a copy of it, for who holds Files.
+    await userEvent.click(
+      page.getByRole("button", { name: "More actions for Company playbook.md" }),
+    );
+    await expect.element(page.getByRole("menuitem", { name: "Make a copy" })).toBeVisible();
     expect(
-      page.getByRole("button", { name: "More actions for Company playbook.md" }).elements(),
-    ).toHaveLength(0);
+      [...document.querySelectorAll("[role^=menuitem]")].map((one) => one.textContent?.trim()),
+    ).toEqual(["Make a copy"]);
+    await userEvent.keyboard("{Escape}");
     // Narrowed doc offers the Owners only switch (checked) to an owner.
     await userEvent.click(page.getByRole("button", { name: "More actions for Private note.md" }));
     await expect.element(page.getByRole("menuitemcheckbox", { name: "Owners only" })).toBeVisible();

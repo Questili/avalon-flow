@@ -47,6 +47,7 @@ import {
 } from "./connections/AvalonOwnConnections";
 import { AvalonGitHubConnectScreen } from "./connections/AvalonGitHubConnect";
 import { AvalonFileMoveScreen, AvalonFileNameScreen } from "./AvalonFileSheets";
+import { AvalonFileNoteScreen } from "./AvalonFileNoteScreen";
 import { AvalonFilesScreen } from "./AvalonFilesScreen";
 import { AvalonFileScreen } from "./AvalonFileScreen";
 import { AvalonDocScreen } from "./AvalonDocScreen";
@@ -394,6 +395,10 @@ export const AVALON_SCREENS = {
   }),
   AvalonFileName: createNativeStackScreen({
     screen: AvalonFileNameScreen,
+    options: sheetRoute({ detent: "full", android: "fullScreen" }),
+  }),
+  AvalonFileNote: createNativeStackScreen({
+    screen: AvalonFileNoteScreen,
     options: sheetRoute({ detent: "full", android: "fullScreen" }),
   }),
   AvalonFileMove: createNativeStackScreen({

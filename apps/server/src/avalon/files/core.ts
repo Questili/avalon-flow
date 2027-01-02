@@ -147,6 +147,8 @@ const invalid = (message: string) => new AvalonChatError({ reason: "invalid_stat
 export const ASK_OWNER =
   "Only a person can let more people see a file, from their own Avalon Flow app. Ask the owner to do it.";
 const BY_SPACE = "This is on a record. Change it there.";
+const NOT_YOURS_ALONE =
+  "You can't change this file here, so nothing was saved. Copy your words into a new note.";
 const OWNERS_ONLY = "Only an owner can do that, from their own Avalon Flow app.";
 /** Money and From mail, and every folder under their roles: the owners' by rule, wherever they go. */
 export const ownersRole = (role: string) => role === "found" || moneyRole(role) || role === "mail";
@@ -1874,6 +1876,27 @@ export function build(
     return yield* seen(orgId, viewer, at, "live", "read");
   });
 
+  /** A live file every version of which this person put there, and no record or doc holds. */
+  const ownAlone = (personId: AvalonPersonId) => sql`f.trashed_at IS NULL AND f.kind = 'file'
+      AND f.record_id IS NULL AND f.source_key IS NULL
+      AND NOT EXISTS (SELECT 1 FROM avalon_file_changes c WHERE c.org_id = f.org_id
+        AND c.file_id = f.file_id AND c.op IN ('make', 'write', 'copy')
+        AND NOT (c.actor_kind = 'person' AND c.actor_id = ${personId}))`;
+  /** One file this person may save over, by the same rule as `ownNamed`. */
+  const ownFile = Effect.fn("AvalonFiles.ownFile")(function* (
+    orgId: AvalonOrgId,
+    viewer: Viewer,
+    actor: FilesActor,
+    fileId: string,
+  ) {
+    if (actor._tag !== "person") return undefined;
+    const [row] = yield* rowsBy(sql`f.org_id = ${orgId} AND f.file_id = ${fileId}
+      AND ${ownAlone(actor.personId)}`);
+    return row !== undefined && (yield* changeable(orgId, viewer, [fileId])).has(fileId)
+      ? row
+      : undefined;
+  });
+
   const get = Effect.fn("AvalonFiles.get")(function* (
     orgId: AvalonOrgId,
     actor: FilesActor,
@@ -1889,8 +1912,10 @@ export function build(
     const now = yield* Clock.currentTimeMillis;
     const copy = row.kind === "file" && !trashedIn(chain) ? yield* storedOf(orgId, row) : undefined;
     const item = yield* itemsFor(orgId, viewer, [chain], now, actor);
+    const mine =
+      copy !== undefined && (yield* ownFile(orgId, viewer, actor, row.fileId)) !== undefined;
     return {
-      item: item(chain),
+      item: mine ? { ...item(chain), mayChange: true as const } : item(chain),
       path: stepsOf(chain),
       ...(copy === undefined
         ? {}
@@ -2468,11 +2493,9 @@ export function build(
     if (actor._tag !== "person") return own;
     const wanted = new Set(names.map(nameKey));
     const rows = (yield* rowsBy(sql`f.org_id = ${orgId} AND f.parent_id = ${parentId}
-      AND f.trashed_at IS NULL AND f.kind = 'file' AND f.record_id IS NULL AND f.source_key IS NULL
-      AND NOT EXISTS (SELECT 1 FROM avalon_file_changes c WHERE c.org_id = f.org_id
-        AND c.file_id = f.file_id AND c.op IN ('make', 'write', 'copy')
-        AND NOT (c.actor_kind = 'person' AND c.actor_id = ${actor.personId}))
-      ORDER BY f.serial`)).filter((row) => wanted.has(nameKey(row.name)));
+      AND ${ownAlone(actor.personId)} ORDER BY f.serial`)).filter((row) =>
+      wanted.has(nameKey(row.name)),
+    );
     const open = yield* changeable(
       orgId,
       viewer,
@@ -2495,6 +2518,7 @@ export function build(
     attachments: ReadonlyArray<AvalonAttachment>,
     uploader: PendingUploadOwner,
     same: AvalonFilesUploadInput["same"] = "beside",
+    over?: string,
   ) {
     if (Option.isNone(store)) return yield* invalid("Uploads aren't available on this host.");
     const viewer = yield* viewerOf(orgId, actor);
@@ -2504,7 +2528,17 @@ export function build(
     const bad = names.find((name) => typeof name !== "string");
     if (bad !== undefined && typeof bad !== "string") return yield* invalid(bad.refused);
     const mine = () => ownNamed(orgId, viewer, actor, parentId, names as ReadonlyArray<string>);
-    if (same === "ask") {
+    /** The one file a change names, asked again under the lock; anything else is refused. */
+    const named = Effect.fnUntraced(function* (fileId: string) {
+      const row = yield* ownFile(orgId, viewer, actor, fileId);
+      return row?.parentId === parentId && (yield* verifiedCopyOf(orgId, row.sha256)) !== undefined
+        ? row
+        : yield* refused(NOT_YOURS_ALONE);
+    });
+    if (over !== undefined) {
+      if (attachments.length !== 1) return yield* invalid("A change is one file.");
+      yield* named(over);
+    } else if (same === "ask") {
       const again = [...(yield* mine()).values()].map((row) => row.name);
       if (again.length > 0) return { _tag: "again", names: again } satisfies AvalonFilesAgain;
     }
@@ -2516,7 +2550,9 @@ export function build(
         const batchId = newBatch();
         const draft = draftOf(orgId, viewer);
         const ids: Array<string> = [];
-        const over = same === "version" ? yield* mine() : new Map<string, Row>();
+        const replaced = over === undefined ? undefined : yield* named(over);
+        const own =
+          over === undefined && same === "version" ? yield* mine() : new Map<string, Row>();
         for (const attachment of claimed.attachments) {
           const path = resolveAttachmentPathById({
             attachmentsDir: roots.attachmentsDir,
@@ -2525,9 +2561,9 @@ export function build(
           if (path === null) return yield* notFound;
           const name = checkName(attachment.name) as string;
           const content = yield* keepStoreFile(orgId, path);
-          const had = over.get(nameKey(name));
+          const had = replaced ?? own.get(nameKey(name));
           if (had !== undefined) {
-            over.delete(nameKey(name));
+            own.delete(nameKey(name));
             yield* planWrite(draft, actor, batchId, yield* chainNow(draft, had.fileId), content);
             ids.push(had.fileId);
             continue;
@@ -4619,6 +4655,36 @@ export function build(
       }),
     );
 
+  /** Whether one person may see this item as it is stored now, by the rule their own list asks. */
+  const personSees = Effect.fn("AvalonFiles.personSees")(function* (
+    orgId: AvalonOrgId,
+    personId: AvalonPersonId,
+    id: string,
+  ) {
+    const viewer = yield* viewerOf(orgId, { _tag: "person", personId, ownTap: false });
+    return (yield* visible(orgId, viewer, [id])).has(id);
+  });
+  /** Who can see one folder. Only for someone who sees it themselves; to anyone else it is missing. */
+  const readers = Effect.fn("AvalonFiles.readers")(function* (
+    orgId: AvalonOrgId,
+    actor: FilesActor,
+    id: string,
+  ) {
+    const chain = yield* seen(orgId, yield* viewerOf(orgId, actor), id, "live", "read");
+    if (chain.at(-1)!.kind !== "folder") return yield* notFound;
+    const team = yield* sql<{
+      personId: AvalonPersonId;
+      name: string;
+    }>`SELECT p.person_id AS "personId",
+        p.display_name AS name FROM avalon_people p
+      WHERE p.org_id = ${orgId} AND p.removed_at IS NULL
+      ORDER BY p.display_name, p.person_id`;
+    const people: Array<(typeof team)[number]> = [];
+    for (const person of team)
+      if (yield* personSees(orgId, person.personId, id)) people.push(person);
+    return { everyone: people.length === team.length, people };
+  });
+
   /** Before sending: who in the chat couldn't open each file. Only files the sender sees. */
   const reach = Effect.fn("AvalonFiles.reach")(function* (
     orgId: AvalonOrgId,
@@ -4658,14 +4724,8 @@ export function build(
     const out = [];
     for (const id of ids) {
       const cannot = [];
-      for (const member of seeing) {
-        const one = yield* viewerOf(orgId, {
-          _tag: "person",
-          personId: member.personId,
-          ownTap: false,
-        });
-        if (!(yield* visible(orgId, one, [id])).has(id)) cannot.push(member);
-      }
+      for (const member of seeing)
+        if (!(yield* personSees(orgId, member.personId, id))) cannot.push(member);
       out.push({ id, cannotOpen: cannot });
     }
     return { files: out };
@@ -4760,6 +4820,7 @@ export function build(
     changes,
     chips,
     reach,
+    readers,
     bytesFor,
     exportPage,
     exportActivity,

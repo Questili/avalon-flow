@@ -113,6 +113,7 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
           input.attachments,
           sessionUploadOwner(session),
           input.same,
+          input.over,
         ),
       ),
     "avalon.files.move": (input) =>
@@ -180,5 +181,7 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
       ).pipe(Stream.mapError(asAvalonError)),
     "avalon.files.reach": (input) =>
       call(input.orgId, (files, actor) => files.reach(input.orgId, actor, input.chatId, input.ids)),
+    "avalon.files.readers": (input) =>
+      call(input.orgId, (files, actor) => files.readers(input.orgId, actor, input.id)),
   });
 });

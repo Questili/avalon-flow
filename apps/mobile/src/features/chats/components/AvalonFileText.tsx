@@ -1,5 +1,9 @@
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
-import { avalonDocMarkdown, avalonLinkToOpen } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import {
+  avalonDocMarkdown,
+  avalonFileMarkdown,
+  avalonLinkToOpen,
+} from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -68,7 +72,9 @@ function AvalonFileTextRead(
     <View className="rounded-2xl bg-grouped-card p-4">
       {props.reads === "markdown" ? (
         <SelectableMarkdownText
-          markdown={avalonDocMarkdown(text)}
+          markdown={avalonDocMarkdown(
+            avalonFileMarkdown(text, (alt) => m(AVALON_FILES.pictureLeft(alt))),
+          )}
           textStyle={styles.nativeTextStyle}
           inlineWebLinks
           onLinkPress={(href) => {

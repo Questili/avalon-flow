@@ -25,6 +25,8 @@ export const {
   useAvalonFilesUnder,
   useAvalonFileItem,
   useAvalonFileLines,
+  useAvalonFolderReaders,
+  useAvalonDocItem,
   useAvalonFilesChanges,
   useAvalonFilesSearch,
   useAvalonRecentFiles,

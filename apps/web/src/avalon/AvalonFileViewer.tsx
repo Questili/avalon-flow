@@ -7,24 +7,29 @@ import {
 import {
   AVALON_FILES,
   avalonFileClosed,
+  avalonFileIsNote,
   avalonFileVersions,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { avalonFileMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
+import { AVALON_DOCS } from "@t3tools/client-runtime/avalon/avalonDocs";
 import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import type { AvalonFilesGetResult } from "@t3tools/contracts/avalonFiles";
 import { useAtomValue } from "@effect/atom-react";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { T, useGT, useMessages } from "gt-react";
+import { AvalonBarButton } from "./AvalonBarButton";
 import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import {
   ArrowLeftIcon,
+  CopyIcon,
   DownloadIcon,
   HistoryIcon,
   SendIcon,
   UploadIcon,
   XIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
@@ -36,6 +41,8 @@ import { avalonClient } from "./avalonClient";
 import { avalonFileDownloadUrl } from "./avalonFileDownload";
 import { AvalonFileSendDialog } from "./AvalonFileSendDialog";
 import { LazyAttachmentFilePreview } from "./AvalonLazyFilePreview";
+import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { AvalonNoteChange } from "./AvalonNoteDialog";
 import { avalonSafePreview } from "./avalonSafePreview";
 import { AvalonLoadFailed, AvalonWorkNotice } from "./AvalonWorkParts";
 import { useNowMinuteMs } from "./useAvalonClock";
@@ -61,6 +68,41 @@ type Bytes =
   | { readonly _tag: "failed" };
 
 type Opened = NonNullable<AvalonFilesGetResult["open"]>;
+
+/**
+ * A note's words; null while they are read, or where they aren't UTF-8 and the previewer decides.
+ * `drawn`: the bytes to draw, which say in words where a copied doc's picture stood.
+ */
+function useNoteText(blob: Blob | null) {
+  const m = useMessages();
+  const pictureLeft = useEffectEvent((alt: string) => m(AVALON_FILES.pictureLeft(alt)));
+  const [held, setHeld] = useState<{
+    readonly blob: Blob;
+    readonly text: string | null;
+    readonly drawn: Blob;
+  }>();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- decodes the open file's bytes, which a Blob only gives asynchronously
+  useEffect(() => {
+    if (blob === null) return;
+    let stale = false;
+    const hold = (text: string | null) => {
+      if (stale) return;
+      const words = text === null ? null : avalonFileMarkdown(text, pictureLeft);
+      const drawn = words === null || words === text ? blob : new Blob([words]);
+      setHeld({ blob, text, drawn });
+    };
+    void blob.text().then(
+      (text) => hold(text.includes("\0") || text.includes("\uFFFD") ? null : text),
+      () => hold(null),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [blob]);
+  return blob !== null && held?.blob === blob
+    ? { read: true, text: held.text, drawn: held.drawn }
+    : { read: false, text: null, drawn: null };
+}
 
 /** The file's bytes, read on the viewer's own session; a newer open drops an older read. */
 function useAvalonFileBytes(
@@ -140,6 +182,12 @@ export function AvalonFileViewer(
   const [actions, setActions] = useState<HTMLElement | null>(null);
   const open = held?.open ?? null;
   const bytes = useAvalonFileBytes(props, open, held?.item.changedAt ?? "", attempt);
+  const isNote = held !== null && avalonFileIsNote(held.item);
+  const note = useNoteText(isNote && bytes._tag === "ready" ? bytes.blob : null);
+  const { copyToClipboard } = useCopyToClipboard<void>({
+    onCopy: () => toastManager.add({ type: "success", title: AVALON_DOCS.textCopied }),
+    onError: () => toastManager.add({ type: "error", title: AVALON_DOCS.copyFailed }),
+  });
   const refresh = () =>
     appAtomRegistry.refresh(
       avalonFiles.item({
@@ -188,6 +236,8 @@ export function AvalonFileViewer(
 
   const { item } = held;
   const importRows = avalonImportFromFiles(props, item);
+  // Plain words read as a page; markdown keeps the previewer, which draws it.
+  const plain = /\.txt$/i.test(item.name) ? note.text : null;
   let shown: ReactNode;
   if (open === null) {
     shown = <AvalonWorkNotice {...avalonFileClosed(AVALON_FILES.viewerGone, ownerLevel, m)} />;
@@ -216,11 +266,22 @@ export function AvalonFileViewer(
         className="mx-auto w-full max-w-3xl p-4"
       />
     );
-  } else if (bytes._tag === "reading") {
+  } else if (bytes._tag === "reading" || (isNote && !note.read)) {
     shown = (
       <div className="flex flex-1 items-center justify-center p-6" role="status">
         <Spinner className="size-4" />
         <span className="sr-only">{m(AVALON_FILES.opening)}</span>
+      </div>
+    );
+  } else if (plain !== null) {
+    shown = (
+      <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
+        <p
+          dir="auto"
+          className="mx-auto w-full max-w-3xl px-6 pt-6 pb-24 text-base leading-relaxed whitespace-pre-wrap text-foreground wrap-anywhere"
+        >
+          {plain}
+        </p>
       </div>
     );
   } else {
@@ -230,14 +291,16 @@ export function AvalonFileViewer(
         name={open.name}
         mimeType={open.mimeType}
         sizeBytes={open.bytes}
-        file={bytes.blob}
+        file={note.drawn ?? bytes.blob}
         actionsTarget={actions}
       />
     );
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="@container flex min-h-0 flex-1 flex-col">
+      {/* The name keeps its room. Beside the folder at 1280 three buttons still have their words, in
+          German too; the others are icons there. */}
       <div className="flex items-center gap-2 border-b border-border px-2 py-1.5">
         {back}
         <h2
@@ -247,16 +310,34 @@ export function AvalonFileViewer(
         >
           {item.name}
         </h2>
-        <Button
-          size="sm"
+        {isNote ? (
+          <AvalonNoteChange
+            environmentId={props.environmentId}
+            orgId={props.orgId}
+            item={item}
+            text={note.text}
+            onChanged={refresh}
+          />
+        ) : null}
+        {plain === null || versions ? null : (
+          <AvalonBarButton
+            variant="ghost"
+            label={m(AVALON_FILES.noteCopyText)}
+            words="@5xl:inline"
+            onClick={() => copyToClipboard(plain)}
+          >
+            <CopyIcon />
+          </AvalonBarButton>
+        )}
+        <AvalonBarButton
           variant={versions ? "secondary" : "ghost"}
-          aria-label={m(AVALON_FILES.history)}
+          label={m(AVALON_FILES.history)}
+          words="@min-[39rem]:inline"
           aria-pressed={versions}
           onClick={() => setVersions(!versions)}
         >
           <HistoryIcon />
-          <span className="hidden sm:inline">{m(AVALON_FILES.history)}</span>
-        </Button>
+        </AvalonBarButton>
         {/* The previewer's Save is hidden here: it saves the preview's name (a page's source as
             .txt) and goes when Versions opens. This header's Download saves the file as it is. */}
         <div
@@ -264,39 +345,36 @@ export function AvalonFileViewer(
           className="flex items-center gap-1 empty:hidden [&_button:has(>svg.lucide-download)]:hidden"
         />
         {open === null || !canPost || !avalonFileSendable(item) ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="outline"
-            aria-label={m(AVALON_FILE_SEND.action)}
+            label={m(AVALON_FILE_SEND.action)}
+            words="@min-[39rem]:inline"
             onClick={() => setSending(true)}
           >
             <SendIcon />
-            <span className="hidden sm:inline">{m(AVALON_FILE_SEND.action)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
         {open === null || importRows === undefined ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="outline"
-            aria-label={m(AVALON_IMPORT_FILE.action)}
+            label={m(AVALON_IMPORT_FILE.action)}
+            words="@3xl:inline"
             onClick={importRows}
           >
             <UploadIcon />
-            <span className="hidden sm:inline">{m(AVALON_IMPORT_FILE.action)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
         {/* One Download: the middle one for a file this page can't show, else this one. */}
         {open === null ||
         (!versions && (bytes._tag === "large" || bytes._tag === "unshown")) ? null : (
-          <Button
-            size="sm"
+          <AvalonBarButton
             variant="outline"
-            aria-label={m(AVALON_FILES.download)}
+            label={m(AVALON_FILES.download)}
+            words="@min-[39rem]:inline"
             onClick={() => void download(props, open, m(AVALON_FILES.openFailed))}
           >
             <DownloadIcon />
-            <span className="hidden sm:inline">{m(AVALON_FILES.download)}</span>
-          </Button>
+          </AvalonBarButton>
         )}
         {props.onClose === undefined ? null : (
           <Button size="icon-sm" variant="ghost" aria-label={gt`Close`} onClick={props.onClose}>

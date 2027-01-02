@@ -106,6 +106,7 @@ const TITLES: Record<keyof typeof AVALON_SCREENS | "SettingsProviderAccounts", s
   AvalonScheduled: AVALON_SCHEDULED.title,
   AvalonScheduledItem: AVALON_SCHEDULED.title,
   AvalonFileName: AVALON_FILES.title,
+  AvalonFileNote: AVALON_FILES.newNote,
   AvalonFileMove: AVALON_FILES.pickerTitle,
   AvalonDocHistory: AVALON_DOCS.history,
   AvalonSearch: AVALON_SEARCH.title,

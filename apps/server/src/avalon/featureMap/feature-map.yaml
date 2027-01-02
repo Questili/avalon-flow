@@ -1946,6 +1946,7 @@ unlisted:
   "rpc:avalon.refreshes.announce": The host CLI uses the owner's session; a co-owner client may announce too.
   "web:docs": An old Docs address; it redirects to Files with the doc open, not a screen.
   "phone:AvalonFileName": Files' New folder and Rename sheet on the phone, listed with "web:files".
+  "phone:AvalonFileNote": Files' New note and Change this sheet on the phone, listed with "web:files".
   "phone:AvalonFileMove": Files' Move and Make a copy sheet on the phone, listed with "web:files".
   "phone:AvalonWorkdaysForm": One holiday line's sheet on Company details' working days, listed with "company".
   "rpc:avalon.pulse.handle": Served; marks a pulse fact handled or undoes handling. Used by verification scripts (told-once-quiet-hours.sh).

@@ -76,6 +76,11 @@ export const AvalonFileItem = Schema.Struct({
   canTrash: Schema.optional(Schema.Literal(false)),
   /** Open to this viewer through a Space's record, where it is changed; here it is only read. */
   bySpace: Schema.optional(Schema.Literal(true)),
+  /**
+   * Every version of this file is this person's own and no record holds it, so they may save over
+   * it (`over` in an upload). Told when one file is read, not in a list.
+   */
+  mayChange: Schema.optional(Schema.Literal(true)),
   /** An Avalon document: it opens in the doc reader, with its history. */
   doc: Schema.optional(
     Schema.Struct({
@@ -201,6 +206,11 @@ export const AvalonFilesUploadInput = Schema.Struct({
    * anyone else's always, the new one is numbered.
    */
   same: Schema.optional(Schema.Literals(["ask", "version", "beside"])),
+  /**
+   * The one file in this folder the one attachment is the next version of, whatever `same` says.
+   * Refused where the item isn't `mayChange`; never filed beside it.
+   */
+  over: Schema.optional(AvalonFileId),
 });
 export type AvalonFilesUploadInput = typeof AvalonFilesUploadInput.Type;
 
@@ -397,6 +407,16 @@ export const AvalonFilesReachResult = Schema.Struct({
 });
 export type AvalonFilesReachResult = typeof AvalonFilesReachResult.Type;
 
+/** Who can see one folder, for the line that says so before anything is put in it. */
+export const AvalonFilesReadersInput = Schema.Struct({ orgId: AvalonOrgId, id: AvalonFileId });
+export type AvalonFilesReadersInput = typeof AvalonFilesReadersInput.Type;
+export const AvalonFilesReadersResult = Schema.Struct({
+  /** Nobody in the company is kept out. */
+  everyone: Schema.Boolean,
+  people: Schema.Array(Schema.Struct({ personId: AvalonPersonId, name: AvalonText })),
+});
+export type AvalonFilesReadersResult = typeof AvalonFilesReadersResult.Type;
+
 const AVALON_FILES_WS_METHODS = {
   list: "avalon.files.list",
   get: "avalon.files.get",
@@ -416,6 +436,7 @@ const AVALON_FILES_WS_METHODS = {
   activity: "avalon.files.activity",
   subscribe: "avalon.files.subscribe",
   reach: "avalon.files.reach",
+  readers: "avalon.files.readers",
 } as const;
 
 const error = Schema.Union([AvalonChatError, EnvironmentAuthorizationError]);
@@ -475,6 +496,11 @@ export const AvalonFilesRpcs = [
     success: AvalonFilesReachResult,
     error,
   }),
+  Rpc.make(AVALON_FILES_WS_METHODS.readers, {
+    payload: AvalonFilesReadersInput,
+    success: AvalonFilesReadersResult,
+    error,
+  }),
 ] as const;
 
 export const AVALON_FILES_RPC_SCOPES = {
@@ -499,4 +525,5 @@ export const AVALON_FILES_RPC_SCOPES = {
   [AVALON_FILES_WS_METHODS.activity]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.subscribe]: AuthAvalonChatScope,
   [AVALON_FILES_WS_METHODS.reach]: AuthAvalonChatScope,
+  [AVALON_FILES_WS_METHODS.readers]: AuthAvalonChatScope,
 } as const;

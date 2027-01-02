@@ -183,6 +183,7 @@ const MEMBER = [
   "avalon.files.makeFolder",
   "avalon.files.move",
   "avalon.files.reach",
+  "avalon.files.readers",
   "avalon.files.rename",
   "avalon.files.restore",
   "avalon.files.search",
@@ -499,7 +500,7 @@ it.layer(accessLayer)("AVALON_RPC_ACCESS", (it) => {
         }
         yield* sql`DELETE FROM avalon_handovers WHERE person_id = 'meera'`;
         const filesMethods = methods.filter((method) => method.startsWith("avalon.files."));
-        assert.lengthOf(filesMethods, 18);
+        assert.lengthOf(filesMethods, 19);
         for (const method of filesMethods) {
           assert.strictEqual(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, method), AuthAvalonChatScope);
           assert.strictEqual(

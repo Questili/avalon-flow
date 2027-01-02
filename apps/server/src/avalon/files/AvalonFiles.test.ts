@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as TestClock from "effect/testing/TestClock";
 
-import { addRecord, openStudio } from "../access/studio.testkit.ts";
+import { addRecord, keepRecord, openStudio } from "../access/studio.testkit.ts";
 import { createAttachmentId, resolveAttachmentPathById } from "../../attachmentStore.ts";
 import { OUTSIDE_REFUSAL } from "../lead/OutsideContent.ts";
 import { withBlobRefGuard } from "../storage/BlobRefs.ts";
@@ -492,6 +492,56 @@ describe("AvalonFiles", () => {
         (yield* failure(files.reach(orgId, member, chatId, [open.id]))).reason,
         "not_found",
       );
+    }));
+
+  test("who can see a folder is what each person's own list says, told only to someone who sees it", () =>
+    Effect.gen(function* () {
+      const { files, roleOf, sql } = yield* setup;
+      const named = (id: string, actor = owner) =>
+        files.readers(orgId, actor, id).pipe(
+          Effect.map(({ everyone, people }) => ({
+            everyone,
+            names: people.map((person) => person.name),
+          })),
+        );
+      const company = yield* roleOf("company");
+      const money = yield* roleOf("money");
+      // Kai has left the company: neither a reader nor a reason to say "not everyone".
+      assert.deepStrictEqual(yield* named(company, member), {
+        everyone: true,
+        names: ["Meera", "Ravi", "Rhea"],
+      });
+      const pay = itemOf(yield* files.makeFolder(orgId, owner, company, "Pay")).id;
+      yield* files.setAudience(orgId, owner, pay, "owners");
+      const inside = itemOf(yield* files.makeFolder(orgId, owner, pay, "2026")).id;
+      yield* openStudio(orgId, "team");
+      yield* addRecord(orgId, "clients", { name: "Harbourline", kept: "yes" });
+      const client = yield* files.folderFor(orgId, "client:clients:1");
+      for (const id of [pay, inside, money, client]) {
+        assert.deepStrictEqual(yield* named(id), { everyone: false, names: ["Ravi", "Rhea"] });
+        // Someone it is closed to can't learn who it is open to, or that it is there.
+        assert.strictEqual((yield* failure(files.readers(orgId, member, id))).reason, "not_found");
+        assert.strictEqual(
+          (yield* failure(files.list(orgId, member, { folderId: id }))).reason,
+          "not_found",
+        );
+      }
+      // Each rule's own opening moves the line: Money handed over, and the client opened to the team.
+      yield* sql`UPDATE avalon_people SET sees_money = 1 WHERE org_id = ${orgId} AND person_id = ${meera}`;
+      yield* keepRecord(orgId, "clients:1", false);
+      for (const id of [money, client]) {
+        assert.isTrue((yield* named(id, member)).everyone);
+        yield* files.list(orgId, member, { folderId: id });
+      }
+      assert.isFalse((yield* named(pay)).everyone);
+      // Someone who has left, a file and a folder in Trash are all "not found".
+      const brief = itemOf(yield* files.makeFolder(orgId, owner, company, "Old")).id;
+      yield* files.trash(orgId, owner, [brief]);
+      for (const [actor, id] of [
+        [noPlace, company],
+        [owner, brief],
+      ] as const)
+        assert.strictEqual((yield* failure(files.readers(orgId, actor, id))).reason, "not_found");
     }));
 
   test("every change says who made it, and Undo puts back exactly what was there", () =>

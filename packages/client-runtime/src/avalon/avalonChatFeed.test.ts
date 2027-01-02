@@ -41,6 +41,7 @@ import {
   avalonDayLabel,
   avalonBodyMarkdown,
   avalonDocMarkdown,
+  avalonFileMarkdown,
   avalonEmptyChat,
   avalonImageSource,
   avalonImageText,
@@ -1494,6 +1495,13 @@ describe("message images", () => {
 
   it("writes a doc file's image source as the reader asks", () => {
     expect(avalonDocMarkdown(`![x](${STORED_ID.file}ab)`, (id) => `#${id}`)).toBe("![x](#ab)");
+  });
+
+  it("says in words where a copied doc's picture stood, and leaves every other picture", () => {
+    const other = "![y](https://pictures.example/y.png)";
+    expect(
+      avalonFileMarkdown(`![ Plan ](${STORED_ID.file}ab)\n${other}`, (alt) => `<${alt}>`),
+    ).toBe(`<Plan>\n${other}`);
   });
 
   it("resolves no source, so the renderer requests nothing", () => {

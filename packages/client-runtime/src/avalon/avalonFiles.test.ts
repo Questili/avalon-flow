@@ -11,6 +11,8 @@ import {
   avalonFileAuthor,
   avalonFileVersions,
   avalonFileActions,
+  avalonFolderReadersText,
+  avalonNoteMine,
   avalonFileOwnersOnlySwitch,
   avalonFileRow,
   avalonFileTilePath,
@@ -206,14 +208,61 @@ describe("avalonFileRow", () => {
   });
 });
 
+describe("avalonFolderReadersText", () => {
+  const person = (id: string, name: string) => ({ personId: AvalonPersonId.make(id), name });
+  const mine = person("p-me", "Me Myself");
+  const team = ["Ana", "Ben", "Cleo", "Dev", "Eve"].map((name) => person(`p-${name}`, name));
+  const said = (
+    people: ReadonlyArray<ReturnType<typeof person>>,
+    patch: { everyone?: boolean; all?: boolean; top?: boolean } = {},
+  ) =>
+    avalonFolderReadersText(
+      { everyone: patch.everyone ?? false, people },
+      { me, locale: "en", top: patch.top ?? false, all: patch.all ?? false },
+    ).text;
+  it("never says fewer people than can see it", () => {
+    expect(said([...team, mine], { everyone: true })).toBe(
+      "Everyone on the team can see this folder.",
+    );
+    expect(said([...team, mine], { everyone: true, top: true })).toBe(
+      "Everyone on the team can see what you add here.",
+    );
+    expect(said([mine])).toBe("Only you can see this folder.");
+    expect(said([mine], { everyone: true })).toBe("Only you can see this folder.");
+    expect(said([team[0]!, mine])).toBe("You and Ana can see this folder.");
+    expect(said([...team, mine])).toBe("You, Ana, Ben and 3 others can see this folder.");
+    expect(said([...team, mine], { all: true })).toBe(
+      "You, Ana, Ben, Cleo, Dev, and Eve can see this folder.",
+    );
+  });
+});
+
+describe("avalonNoteMine", () => {
+  it("offers a change only on a small text file the host says this person may change", () => {
+    const note = item({ bytes: 12, mayChange: true });
+    expect(avalonNoteMine(note)).toBe(true);
+    // A host that doesn't say is never guessed for.
+    expect(avalonNoteMine(item({ bytes: 12 }))).toBe(false);
+    expect(avalonNoteMine({ ...note, name: "Plan.pdf" })).toBe(false);
+    expect(avalonNoteMine({ ...note, bytes: 200_001 })).toBe(false);
+  });
+});
+
 describe("avalonFileActions", () => {
-  it("offers a document everything but a copy, and Trash only Restore", () => {
-    const offered = (patch: Partial<AvalonFileItem>) =>
-      avalonFileActions(item(patch)).map(({ action, off }) =>
+  it("offers a document a copy only to a Files holder, whom the host lets make one, and Trash only Restore", () => {
+    const offered = (patch: Partial<AvalonFileItem>, copyDocs = false) =>
+      avalonFileActions(item(patch), copyDocs).map(({ action, off }) =>
         off === null ? action : `${action}:off`,
       );
     expect(offered({})).toEqual(["open", "rename", "move", "copy", "trash"]);
     expect(offered({ doc: { key: "D-1" as never } })).toEqual(["open", "rename", "move", "trash"]);
+    expect(offered({ doc: { key: "D-1" as never } }, true)).toEqual([
+      "open",
+      "rename",
+      "move",
+      "copy",
+      "trash",
+    ]);
     expect(
       offered({
         doc: { key: "D-1" as never, can: { rename: false, move: false, trash: false } },
@@ -243,13 +292,10 @@ describe("avalonFileActions", () => {
 
   it("hides only Trash for a protected folder and keeps old hosts unchanged", () => {
     const folder = item({ kind: "folder", role: "company" });
-    expect(avalonFileActions({ ...folder, canTrash: false }).map((one) => one.action)).toEqual([
-      "open",
-      "rename",
-      "move",
-      "copy",
-    ]);
-    expect(avalonFileActions(folder).map((one) => one.action)).toContain("trash");
+    expect(
+      avalonFileActions({ ...folder, canTrash: false }, false).map((one) => one.action),
+    ).toEqual(["open", "rename", "move", "copy"]);
+    expect(avalonFileActions(folder, false).map((one) => one.action)).toContain("trash");
   });
 
   it("opens a file as each app asks, and a document always in place", () => {
