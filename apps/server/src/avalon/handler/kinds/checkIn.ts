@@ -67,8 +67,8 @@ export const makeCheckIn = Effect.fn("AvalonHandler.makeCheckIn")(function* (
               note:
                 result._tag === "folded"
                   ? result.into === "checkin-weekly"
-                    ? "The weekly brief covers it today."
-                    : "The morning brief covers it today."
+                    ? "The weekly check-in covers it today."
+                    : "The morning check-in covers it today."
                   : result._tag === "past_its_day"
                     ? "Its day is over by then, so it isn't sent."
                     : result._tag === "unread"

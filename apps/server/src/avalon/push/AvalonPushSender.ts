@@ -364,6 +364,12 @@ const avalonCheckInKind = (messageId: AvalonMessageId, checkIn: string | null) =
           ? "Check-in"
           : undefined;
 
+/** A deferral as its card names it (`avalonDeferralCardView`): one that only tells you is a reminder. */
+const avalonDeferralKind = (state: unknown) =>
+  typeof state === "object" && state !== null && "onDue" in state && state.onDue === "remind"
+    ? "Reminder"
+    : "Scheduled task";
+
 /** What a card is called on its banner: what it asks of the reader. */
 const avalonCardKind = (
   card: { readonly type: string; readonly client_message_id: string | null },
@@ -374,7 +380,7 @@ const avalonCardKind = (
     : typeof state === "object" && state !== null && "send" in state
       ? "Ready to send"
       : card.type === "deferral"
-        ? "Deferred task"
+        ? avalonDeferralKind(state)
         : card.type === "task"
           ? "Task"
           : card.type === "reminder"
@@ -384,8 +390,8 @@ const avalonCardKind = (
               : "Question";
 
 /** A card's Android channel: what waits on the reader's answer, else their messages. */
-const avalonCardChannel = (kind: string): AvalonPushChannel =>
-  kind === "Task" || kind === "Reminder" || kind === "Scheduled task"
+const avalonCardChannel = (kind: string, type: string): AvalonPushChannel =>
+  type !== "deferral" && (kind === "Task" || kind === "Reminder" || kind === "Scheduled task")
     ? "kin.messages"
     : "kin.questions";
 
@@ -1119,11 +1125,14 @@ const make = Effect.gen(function* () {
               body: words ?? "A card is waiting on you",
             } as const)
           : row.phase === "confirmed" || row.phase === null
-            ? ({ category: "kin.deferral.confirmed", body: "A deferral needs a look" } as const)
+            ? ({
+                category: "kin.deferral.confirmed",
+                body: `A ${avalonDeferralKind(state).toLowerCase()} needs a look`,
+              } as const)
             : row.phase === "heads_up"
               ? ({
                   category: "kin.deferral.heads_up",
-                  body: "A deferred task is due soon.",
+                  body: `A ${avalonDeferralKind(state).toLowerCase()} is due soon.`,
                 } as const)
               : undefined;
     if (kind === undefined) return undefined;
@@ -1214,7 +1223,7 @@ const make = Effect.gen(function* () {
       ORDER BY asked_at DESC, question_id LIMIT 1`;
     return {
       ...kind,
-      channel: avalonCardChannel(cardKind),
+      channel: avalonCardChannel(cardKind, row.type),
       ...titled(chat, (name) => ({
         title: avalonBannerTitle({ ...chat, name }, row.author_name, cardKind),
       })),
