@@ -60,6 +60,16 @@ type Props = AvalonWorkTarget & {
   readonly onSaved: (outcome: AvalonFilesOutcome) => void;
 };
 
+/** Lets go of what was uploaded, however it ends. React can't compile a form with a `finally` in it. */
+async function releasing<A>(send: (ids: Set<string>) => Promise<A>): Promise<A> {
+  const ids = new Set<string>();
+  try {
+    return await send(ids);
+  } finally {
+    for (const id of ids) releaseAttachmentUpload(id);
+  }
+}
+
 /** New note, and Change this on one: a name and plain words, kept in Files as a text file. */
 export function AvalonNoteDialog(props: Props) {
   const held = useAtomValue(noteAtom);
@@ -95,8 +105,7 @@ function NoteForm(props: Props & { readonly held: Held }) {
     const fileName = was === null ? avalonNoteFileName(name) : was.item.name;
     const clash = was === null ? (props.taken?.(fileName) ?? null) : null;
     if (clash !== null) return clash;
-    const ids = new Set<string>();
-    try {
+    return releasing(async (ids) => {
       const file = new File([text], fileName, { type: "text/plain" });
       const attached = await uploadAvalonFile(environmentId, file, ids, "").catch(() => null);
       if (attached === null)
@@ -117,9 +126,7 @@ function NoteForm(props: Props & { readonly held: Held }) {
       close();
       props.onSaved(outcome);
       return null;
-    } finally {
-      for (const id of ids) releaseAttachmentUpload(id);
-    }
+    });
   };
 
   return (
