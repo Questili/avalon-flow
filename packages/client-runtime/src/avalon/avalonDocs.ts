@@ -788,15 +788,22 @@ export const avalonDocCanEdit = (
 
 /**
  * A doc's one Change item, the same on web and phone: by hand, on its sections, where the host lets
- * this reader; else through the doc's agent, a suggestion below the owner level.
+ * this reader; else through the doc's agent, a suggestion below the owner level. A deleted doc has
+ * none: nobody can change it, not even an agent.
  */
 export const avalonDocChangeItem = (input: {
+  readonly deleted: boolean;
   readonly byHand: boolean;
   readonly ownerLevel: boolean;
 }) =>
-  input.byHand
-    ? { by: "hand" as const, label: AVALON_DOCS.change }
-    : { by: "agent" as const, label: input.ownerLevel ? AVALON_DOCS.change : AVALON_DOCS.suggest };
+  input.deleted
+    ? null
+    : input.byHand
+      ? { by: "hand" as const, label: AVALON_DOCS.change }
+      : {
+          by: "agent" as const,
+          label: input.ownerLevel ? AVALON_DOCS.change : AVALON_DOCS.suggest,
+        };
 
 /**
  * What a hand edit is opened on, taken all at once: the doc, the section, its hash and its text as

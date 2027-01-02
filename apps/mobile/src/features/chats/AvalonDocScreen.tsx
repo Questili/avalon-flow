@@ -180,13 +180,11 @@ function useAvalonDocImageSource(environmentId: EnvironmentId): MarkdownImageSou
 }
 
 /** Change is by hand for whoever may; else the owner level asks an agent and a teammate suggests. */
-const sectionActions = (ownerLevel: boolean, byHand: boolean) => [
+const sectionActions = (change: ReturnType<typeof avalonDocChangeItem>) => [
   { id: "ask", title: AVALON_DOCS.ask, image: AVALON_ACTION_ICONS.askAgent },
-  {
-    id: "change",
-    title: avalonDocChangeItem({ byHand, ownerLevel }).label,
-    image: AVALON_ACTION_ICONS.edit,
-  },
+  ...(change === null
+    ? []
+    : [{ id: "change", title: change.label, image: AVALON_ACTION_ICONS.edit }]),
   { id: "link", title: AVALON_DOCS.copyLink, image: AVALON_ACTION_ICONS.link },
   { id: "copy", title: AVALON_DOCS.copyText, image: AVALON_ACTION_ICONS.copy },
 ];
@@ -450,6 +448,7 @@ function AvalonDocBody(
   const opening = useAvalonDocOpening(target, doc, props.onRefresh);
   const label = opening.canLabel ? avalonDocLabelAction(doc) : null;
   const ownerLevel = useAvalonIsOwnerLevel(environmentId);
+  const change = avalonDocChangeItem({ deleted: doc.archived, byHand, ownerLevel });
   const kind = avalonDocKindOf(doc);
   const chats = inbox.state._tag === "ready" ? inbox.state.inbox.value.chats : [];
   const leads = useAtomValue(avalonClient.leads({ environmentId, input: { orgId } }));
@@ -593,11 +592,11 @@ function AvalonDocBody(
           icon: AVALON_ACTION_ICONS.askAgent,
           onPress: () => point(null, "ask"),
         },
-        ...(!byHand && chatId !== null
+        ...(change?.by === "agent" && chatId !== null
           ? [
               {
                 id: "change",
-                title: avalonDocChangeItem({ byHand, ownerLevel }).label,
+                title: change.label,
                 icon: AVALON_ACTION_ICONS.edit,
                 onPress: () => point(null, "change"),
               },
@@ -995,7 +994,7 @@ function AvalonDocBody(
             content(doc.body, (children) => (
               <Menu
                 shouldOpenOnLongPress
-                actions={sectionActions(ownerLevel, false)}
+                actions={sectionActions(change)}
                 onPressAction={({ nativeEvent }) => act(null, doc.body, nativeEvent.event)}
               >
                 {children}
@@ -1018,7 +1017,7 @@ function AvalonDocBody(
                         title={section.title}
                         shouldOpenOnLongPress
                         accessibilityLabel={`${section.title}. Hold for actions`}
-                        actions={sectionActions(ownerLevel, byHand)}
+                        actions={sectionActions(change)}
                         onPressAction={({ nativeEvent }) =>
                           act(section.id, section.text, nativeEvent.event)
                         }
