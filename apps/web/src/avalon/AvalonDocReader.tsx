@@ -166,6 +166,7 @@ const fileImageAttachment = (src: string) =>
  * section, or a pick of sections when there are several; else through an agent where there is one.
  */
 function DocChangeButton(props: {
+  readonly deleted: boolean;
   readonly onAsk: ((intent: AvalonDocAsk) => void) | null;
   /** Null where this reader may not change it by hand. */
   readonly sections: ReadonlyArray<{ readonly id: string; readonly title: string }> | null;
@@ -174,7 +175,12 @@ function DocChangeButton(props: {
 }) {
   const { onAsk, sections, onEdit } = props;
   const byHand = onEdit !== null && sections !== null && sections.length > 0;
-  const change = avalonDocChangeItem({ byHand, ownerLevel: !props.suggests });
+  const change = avalonDocChangeItem({
+    deleted: props.deleted,
+    byHand,
+    ownerLevel: !props.suggests,
+  });
+  if (change === null) return null;
   if (change.by === "agent") {
     return onAsk === null ? null : (
       <Button size="sm" variant="ghost" onClick={() => onAsk("change")}>
@@ -347,6 +353,7 @@ export function AvalonDocReader(
         : createPortal(
             <>
               <DocChangeButton
+                deleted={doc.archived}
                 onAsk={point(null)}
                 sections={onEdit === null ? null : sections}
                 onEdit={onEdit}
@@ -532,6 +539,7 @@ export function AvalonDocReader(
         resolve={(node) => (article === null ? null : sectionAt(article, headings, node, hasTop))}
         onAsk={onPoint === null ? null : (section, intent) => point(section)?.(intent)}
         onEdit={(section) => editSection(section)?.()}
+        deleted={doc.archived}
         canEdit={onEdit !== null && sections !== null}
         suggests={props.suggests === true}
         onCopyLink={props.onCopyLink}
@@ -548,6 +556,7 @@ function AvalonDocSelectionMenu(props: {
   readonly onAsk: ((section: string | null, intent: AvalonDocAsk) => void) | null;
   /** Changes the selection's section by hand, where `canEdit`. */
   readonly onEdit: (section: string | null) => void;
+  readonly deleted: boolean;
   readonly canEdit: boolean;
   readonly suggests: boolean;
   readonly onCopyLink: (section: string | null) => void;
@@ -624,7 +633,11 @@ function AvalonDocSelectionMenu(props: {
     setHeld(null);
   };
   const { onAsk } = props;
-  const change = avalonDocChangeItem({ byHand: props.canEdit, ownerLevel: !props.suggests });
+  const change = avalonDocChangeItem({
+    deleted: props.deleted,
+    byHand: props.canEdit,
+    ownerLevel: !props.suggests,
+  });
   const section = () => props.resolve(held.node);
   return createPortal(
     <div
@@ -647,7 +660,7 @@ function AvalonDocSelectionMenu(props: {
             <MessageCircleQuestionIcon />
             {AVALON_DOCS.ask}
           </Button>
-          {change.by === "agent" ? (
+          {change?.by === "agent" ? (
             <Button
               size="xs"
               variant="ghost"
@@ -662,7 +675,7 @@ function AvalonDocSelectionMenu(props: {
           ) : null}
         </>
       )}
-      {change.by === "hand" ? (
+      {change?.by === "hand" ? (
         <Button
           size="xs"
           variant="ghost"

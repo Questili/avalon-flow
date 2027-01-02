@@ -155,7 +155,13 @@ export const makeAvalonFilesHandlers = Effect.fn("makeAvalonFilesHandlers")(func
             Option.isSome(chat)
           )
             yield* chat.value
-              .noteFilesUndone({ orgId, widgetId, batchId, personId: actor.personId })
+              .noteFilesUndone({
+                orgId,
+                widgetId,
+                batchId,
+                personId: actor.personId,
+                changed: result,
+              })
               .pipe(
                 Effect.catch((cause) =>
                   Effect.logWarning("Avalon couldn't mark a card's files as undone", cause),

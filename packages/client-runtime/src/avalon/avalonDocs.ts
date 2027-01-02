@@ -423,14 +423,21 @@ const avalonDocProjectRestorable = (
   doc.version?.file === undefined &&
   doc.latest?.file === undefined;
 
-/** Whether Restore may be offered for this doc; binary/generated files are never text-restorable. */
+/**
+ * Whether an older version may be offered back; binary/generated files are never text-restorable,
+ * and a deleted doc takes no change until it is out of Trash.
+ */
 export const avalonDocCanRestore = (
-  doc: Pick<AvalonDocDetail, "editable" | "kind" | "version" | "latest"> | null,
+  doc:
+    | (Pick<AvalonDocDetail, "editable" | "kind" | "version" | "latest"> &
+        Partial<Pick<AvalonDocDetail, "archived">>)
+    | null,
   ownerLevel: boolean,
   permitted: boolean,
 ): boolean =>
   permitted &&
   doc !== null &&
+  doc.archived !== true &&
   !avalonDocIsGeneratedFile(doc) &&
   (ownerLevel || avalonDocProjectRestorable(doc));
 export { avalonDocCopyText };
@@ -781,15 +788,22 @@ export const avalonDocCanEdit = (
 
 /**
  * A doc's one Change item, the same on web and phone: by hand, on its sections, where the host lets
- * this reader; else through the doc's agent, a suggestion below the owner level.
+ * this reader; else through the doc's agent, a suggestion below the owner level. A deleted doc has
+ * none: nobody can change it, not even an agent.
  */
 export const avalonDocChangeItem = (input: {
+  readonly deleted: boolean;
   readonly byHand: boolean;
   readonly ownerLevel: boolean;
 }) =>
-  input.byHand
-    ? { by: "hand" as const, label: AVALON_DOCS.change }
-    : { by: "agent" as const, label: input.ownerLevel ? AVALON_DOCS.change : AVALON_DOCS.suggest };
+  input.deleted
+    ? null
+    : input.byHand
+      ? { by: "hand" as const, label: AVALON_DOCS.change }
+      : {
+          by: "agent" as const,
+          label: input.ownerLevel ? AVALON_DOCS.change : AVALON_DOCS.suggest,
+        };
 
 /**
  * What a hand edit is opened on, taken all at once: the doc, the section, its hash and its text as

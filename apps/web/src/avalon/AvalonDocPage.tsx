@@ -453,6 +453,7 @@ export function AvalonDocPage(
                 doc.deleted === undefined
                   ? null
                   : avalonDocDeletedLine(doc.deleted, names, new Date(nowMs)),
+                doc.purged === true,
                 m,
               )}
             </AlertDescription>

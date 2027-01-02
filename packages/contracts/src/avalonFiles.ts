@@ -239,7 +239,10 @@ export type AvalonFilesRenameInput = typeof AvalonFilesRenameInput.Type;
 export const AvalonFilesIdsInput = Schema.Struct({ orgId: AvalonOrgId, ids });
 export type AvalonFilesIdsInput = typeof AvalonFilesIdsInput.Type;
 
-/** What one tap changed, as one batch Undo reverses; `placed` says where a restore put each. */
+/**
+ * What one tap changed, as one batch Undo reverses. `placed` says where a restore put each, or the
+ * docs a folder on its way into Trash left in the folder above it.
+ */
 export const AvalonFilesChanged = Schema.TaggedStruct("changed", {
   batchId: AvalonTrimmedText,
   /** It was so already: nothing changed, so there is nothing to undo. */
@@ -287,7 +290,11 @@ export const AvalonFilesEmptyTrashInput = Schema.Struct({
   trashRevision: Schema.optional(TrashRevision),
 });
 export type AvalonFilesEmptyTrashInput = typeof AvalonFilesEmptyTrashInput.Type;
-export const AvalonFilesEmptyTrashResult = Schema.Struct({ removed: NonNegativeInt });
+export const AvalonFilesEmptyTrashResult = Schema.Struct({
+  removed: NonNegativeInt,
+  /** How many stay in Trash while a record uses them; absent when none does. */
+  kept: Schema.optional(NonNegativeInt),
+});
 export type AvalonFilesEmptyTrashResult = typeof AvalonFilesEmptyTrashResult.Type;
 
 export const AvalonFilesSetAudienceInput = Schema.Struct({

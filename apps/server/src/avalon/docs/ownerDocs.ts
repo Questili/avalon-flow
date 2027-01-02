@@ -324,9 +324,13 @@ const detailOf = Effect.fn("AvalonDocs.detail")(function* (
     ...(yield* docLinkedFromOf(orgId, row.recordId, viewer)),
     seq: yield* docSeq(orgId, row.recordId),
     embeds: yield* docEmbeds(orgId, row.recordId, shown.body),
-    ...((yield* Docs.handRefusal(orgId, readerId, viewer._tag === "ownerLevel", row, latest)) ===
-    undefined
+    ...(row.state !== "dropped" &&
+    (yield* Docs.handRefusal(orgId, readerId, viewer._tag === "ownerLevel", row, latest)) ===
+      undefined
       ? { editable: true as const }
+      : {}),
+    ...(row.state === "dropped" && (yield* Docs.filePurged(orgId, row.recordId))
+      ? { purged: true as const }
       : {}),
     ...(yield* kindLabelOf(orgId, row, readerId)),
     ...((yield* docMoneyDocsOf(orgId, [row.recordId])).size > 0 ? { priced: true as const } : {}),

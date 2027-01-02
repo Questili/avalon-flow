@@ -258,6 +258,8 @@ export const AvalonDocDetail = Schema.Struct({
   embeds: Schema.optional(Schema.Array(AvalonDocEmbed)),
   /** This reader may change a section by hand (`avalon.docs.editSection`); the host decides again. */
   editable: Schema.optional(Schema.Literal(true)),
+  /** Deleted for good from Trash, so it can't be restored there; its versions are still read here. */
+  purged: Schema.optional(Schema.Literal(true)),
   /**
    * Private by its kind alone, no person's label. `reader`: the teammate whose priced draft it is,
    * while they still read it; `you` when that is this reader. Absent from older hosts.

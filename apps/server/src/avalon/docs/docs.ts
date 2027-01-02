@@ -72,6 +72,7 @@ import {
   docVersionOpen,
   docVisible,
 } from "./access.ts";
+import { docFilePurged } from "./docRules.ts";
 import { linksTo, recordNamed, recordsHeld, recordsOpen } from "./homes.ts";
 import { indexDoc } from "./search.ts";
 import {
@@ -1048,6 +1049,23 @@ const sectionMoved = new AvalonChatError({
   message:
     "This section changed since you opened it, so your change wasn't saved. Copy what you wrote, then open the doc again.",
 });
+/** Whether a deleted doc was deleted for good from Trash too. */
+export const filePurged = Effect.fn("AvalonDocs.filePurged")(function* (
+  orgId: AvalonOrgId,
+  recordId: string,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const rows = yield* failed(sql`SELECT 1 FROM avalon_docs r
+    WHERE r.org_id = ${orgId} AND r.record_id = ${recordId} AND ${docFilePurged(sql)}`);
+  return rows.length > 0;
+});
+
+/** A person's own change; an earlier save asked again still gets its first answer. */
+const deletedByHand = new AvalonChatError({
+  reason: "invalid_state",
+  message:
+    "This doc is deleted, so nothing was changed. If it's still in Trash, restore it there first.",
+});
 
 const hasFiles = (orgId: AvalonOrgId, personId: AvalonPersonId) =>
   holds(orgId, personId, "files").pipe(Effect.mapError(() => unavailable));
@@ -1131,6 +1149,7 @@ export const editSectionByHand = Effect.fn("AvalonDocs.editSectionByHand")(funct
       if (refused !== undefined) return yield* refused;
       const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
+      if (row.state === "dropped") return yield* deletedByHand;
       const section = sectionsOf(current.body).find((one) => one.id === input.section);
       if (section === undefined || section.hash !== input.hash) return yield* sectionMoved;
       const applied = replaceSectionByHand(current.body, section.id, input.text);
@@ -1193,6 +1212,7 @@ export const retitleByHand = Effect.fn("AvalonDocs.retitleByHand")(function* (
       if (refused !== undefined) return yield* refused;
       const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
+      if (row.state === "dropped") return yield* deletedByHand;
       const writer: Writer = {
         actor: { _tag: "person", personId },
         via: "owner",
@@ -1256,6 +1276,7 @@ export const restore = Effect.fn("AvalonDocs.restore")(function* (
         return yield* characterByHand;
       const again = yield* retried(orgId, row.recordId, input.originKey);
       if (again !== undefined) return again;
+      if (row.state === "dropped" && writer.actor._tag === "person") return yield* deletedByHand;
       const current = yield* versionOf(orgId, row.recordId);
       if (current === undefined) return yield* unavailable;
       if (current.bodyKind === "file") return yield* fileOnly(row.key);

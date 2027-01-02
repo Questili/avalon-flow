@@ -40,6 +40,8 @@ import { AvalonFiles } from "./AvalonFiles.ts";
 import { searchTool } from "../docs/leadDocs.ts";
 import { list, read } from "./agentReads.ts";
 import * as Organise from "./agentOrganise.ts";
+import { filesBackText } from "./filesBack.ts";
+import { cardText } from "../tasksKey/cardText.ts";
 import { AvalonFilesSaveToolkit } from "./mcp/saveTool.ts";
 import { save, SaveInput, SaveResult } from "./agentSave.ts";
 import { seedFilesTurn } from "./agentTurn.testkit.ts";
@@ -1940,14 +1942,37 @@ test("after outside text, files_trash and files_restore join the Files Apply car
         (read) => (read.widget.state as AvalonChoiceCardState).outcome,
       );
       const batchId = (yield* outcomeNow)!.files!.batchId;
-      yield* files.undo(orgId, owner, batchId);
+      yield* upload(owner, sharedFolder, "Archive.txt", "newer");
+      const changed = yield* files.undo(orgId, owner, batchId);
+      if (changed._tag !== "changed") return assert.fail("undone");
+      assert.include((yield* files.get(orgId, owner, { id: trashLater })).item, {
+        name: "Archive (2).txt",
+      });
       assert.isUndefined((yield* files.get(orgId, owner, { id: trashLater })).item.trashed);
       assert.isDefined((yield* files.get(orgId, owner, { id: restoreLater })).item.trashed);
-      const undone = { orgId, widgetId: widget.widgetId, personId: rhea };
+      const undone = { orgId, widgetId: widget.widgetId, personId: rhea, changed };
       yield* chat.noteFilesUndone({ ...undone, batchId: "another-batch" });
       assert.isUndefined((yield* outcomeNow)!.undone);
       yield* chat.noteFilesUndone({ ...undone, batchId });
       assert.strictEqual((yield* outcomeNow)!.undone?.personId, rhea);
+      // The card says a name is new, never which; an outside AI app still reads main's line.
+      assert.strictEqual(
+        (yield* outcomeNow)!.text,
+        "The files are back. Some have a new name, as the old one was taken.",
+      );
+      assert.include(
+        cardText((yield* chat.readAsk([person(rhea)], askId)).widget).text,
+        "The files are back as they were.",
+      );
+      const one = changed.items.filter((item) => item.id === trashLater);
+      assert.strictEqual(
+        filesBackText({ ...changed, items: one }),
+        "The file is back with a new name, as the old one was taken.",
+      );
+      assert.strictEqual(
+        filesBackText({ items: changed.items }),
+        "The files are back as they were.",
+      );
       yield* files.restore(orgId, owner, [restoreLater]);
 
       // When an asker who holds Files calls after outside text, keep the shorter self-apply text.

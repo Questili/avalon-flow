@@ -498,7 +498,8 @@ describe("avalonDocChangeItem", () => {
     ["a lead, on a playbook", false, false, "agent", AVALON_DOCS.suggest],
     ["a member", false, false, "agent", AVALON_DOCS.suggest],
   ] as const)("%s: one Change item", (_who, byHand, ownerLevel, by, label) => {
-    expect(avalonDocChangeItem({ byHand, ownerLevel })).toEqual({ by, label });
+    expect(avalonDocChangeItem({ deleted: false, byHand, ownerLevel })).toEqual({ by, label });
+    expect(avalonDocChangeItem({ deleted: true, byHand, ownerLevel })).toBeNull();
   });
 });
 
