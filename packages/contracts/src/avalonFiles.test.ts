@@ -111,7 +111,7 @@ describe("Files contracts", () => {
 
   it("guards every Files method with the chat grant, and gated actions with the files handover", () => {
     const tags = AvalonFilesRpcs.map((rpc) => rpc._tag);
-    expect(tags).toHaveLength(18);
+    expect(tags).toHaveLength(19);
     for (const tag of tags) {
       expect(clientRpcRequiredScopes(tag, {}), tag).toEqual([AuthAvalonChatScope]);
       expect(Reflect.get(CLIENT_GUARDED_RPC_SCOPES, tag), tag).toBe(AuthAvalonChatScope);
