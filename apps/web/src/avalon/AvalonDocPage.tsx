@@ -504,14 +504,7 @@ export function AvalonDocPage(
               ? (version) => void run({ version, latest: doc.latest.version }, false)
               : null
           }
-          onCopy={
-            file.canCopy &&
-            !doc.archived &&
-            doc.character !== true &&
-            doc.version.version === doc.latest.version
-              ? file.copy
-              : null
-          }
+          onCopy={file.canCopy ? file.copy : null}
           onDelete={canDelete && !file.busy ? runDelete : null}
           linked={<AvalonDocLinkedFooter doc={doc} onOpen={openLinked} />}
         />

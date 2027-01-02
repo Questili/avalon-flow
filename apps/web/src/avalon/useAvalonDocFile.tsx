@@ -82,7 +82,12 @@ export function useAvalonDocFile(
   };
   return {
     busy,
-    canCopy: changes.canLabel,
+    canCopy:
+      doc !== null &&
+      changes.canLabel &&
+      !doc.archived &&
+      doc.character !== true &&
+      doc.version.version === doc.latest.version,
     copy: () => void withItem(setPicking),
     trash: (onDone: () => void) =>
       void withItem(async (item) => {
