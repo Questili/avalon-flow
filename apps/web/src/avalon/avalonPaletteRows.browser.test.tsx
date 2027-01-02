@@ -209,7 +209,7 @@ vi.mock(import("../components/CommandPalette.logic"), async (importOriginal) => 
   };
 });
 
-import { render } from "../../test/render";
+import { fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
 import { useCommandPaletteStore } from "../commandPaletteStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
@@ -377,11 +377,7 @@ describe("Avalon Flow's rows in the command palette", () => {
     }
 
     // Tries to connect, or a server that is stuck, end "Searching…" after ten seconds.
-    const setTimeout = window.setTimeout;
-    using _hurried = vi
-      .spyOn(window, "setTimeout")
-      .mockImplementation(((run: () => void, ms?: number) =>
-        setTimeout(run, ms === AVALON_SLOW_LOAD_MS ? 50 : ms)) as typeof window.setTimeout);
+    using _timers = fakeTimers({ shouldAdvanceTime: true });
     searching.files = "hangs";
     for (const [now, said] of [
       [{ ...host, connected: false, connecting: true }, busy.said],
@@ -389,7 +385,12 @@ describe("Avalon Flow's rows in the command palette", () => {
     ] as const) {
       fixture.host = now as never;
       await userEvent.type(page.getByRole("combobox"), "zq");
-      await expect.element(page.getByRole("listbox").getByText(said)).toBeVisible();
+      await expect
+        .poll(() => {
+          vi.advanceTimersByTime(AVALON_SLOW_LOAD_MS);
+          return page.getByRole("listbox").getByText(said).query();
+        })
+        .toBeVisible();
       await expect.element(page.getByText(looking)).not.toBeInTheDocument();
     }
   });
