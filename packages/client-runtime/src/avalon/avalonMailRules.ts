@@ -31,7 +31,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { mSource, msg, type M } from "gt-i18n";
 
 import type { AvalonPermission } from "./avalonAccess.ts";
-import { AVALON_CHECK_CONNECTION, avalonFailure } from "./avalonAnswers.ts";
+import { avalonConnectionHelp, avalonFailure } from "./avalonAnswers.ts";
 import { avalonChoiceFailureNotice } from "./avalonChoicePresentation.ts";
 import { avalonListSend } from "./avalonLists.ts";
 import type { AtomCommandResult } from "../state/runtime.ts";
@@ -701,7 +701,7 @@ export function avalonMailRulesRead(
 ): AvalonMailRulesBlock {
   if (permission === "refused") return { _tag: "absent" };
   if (permission === "failed")
-    return { _tag: "failed", text: `${AVALON_MAIL_RULES.loadFailed} ${AVALON_CHECK_CONNECTION}` };
+    return { _tag: "failed", text: `${AVALON_MAIL_RULES.loadFailed} ${avalonConnectionHelp()}` };
   if (permission === "unknown" || result._tag === "Initial") return { _tag: "loading" };
   if (result._tag === "Success")
     return result.value.rules.length === 0

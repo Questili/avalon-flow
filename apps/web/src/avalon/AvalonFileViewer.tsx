@@ -1,5 +1,5 @@
 import { AVALON_IMPORT_FILE } from "@t3tools/client-runtime/avalon/engine/importFile";
-import { AVALON_OFFLINE_PAGE, avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFailure } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_FILE_SEND,
   avalonFileSendable,
@@ -9,6 +9,7 @@ import {
   avalonFileClosed,
   avalonFileVersions,
 } from "@t3tools/client-runtime/avalon/avalonFiles";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import type { AvalonFileId } from "@t3tools/contracts/avalonChat";
 import type { AvalonFilesGetResult } from "@t3tools/contracts/avalonFiles";
 import { useAtomValue } from "@effect/atom-react";
@@ -128,6 +129,7 @@ export function AvalonFileViewer(
   },
 ) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const gt = useGT();
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const result = useAvalonFileItem(props, props.fileId);
@@ -170,10 +172,7 @@ export function AvalonFileViewer(
         ) : failure.kind === "gone" || failure.kind === "refused" ? (
           <AvalonWorkNotice {...avalonFileClosed(AVALON_FILES.viewerGone, ownerLevel, m)} />
         ) : !avalonHostConnected(props.environmentId) ? (
-          <AvalonWorkNotice
-            title={m(AVALON_OFFLINE_PAGE.title)}
-            detail={m(AVALON_OFFLINE_PAGE.detail)}
-          />
+          <AvalonWorkNotice title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
         ) : (
           <AvalonLoadFailed
             what={m(AVALON_FILES.openFailed)}

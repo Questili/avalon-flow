@@ -141,7 +141,7 @@ export function avalonChatGoneCopy(reason: "left" | AvalonChatClosedReason): {
       };
     case "disabled":
       return {
-        title: "Avalon Flow is turned off on this server",
+        title: "Avalon Flow is turned off",
         detail: "Ask whoever runs Avalon Flow here to turn it back on, then come back.",
       };
     case "limit":

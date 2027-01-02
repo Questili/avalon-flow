@@ -1,8 +1,6 @@
-import {
-  AVALON_OFFLINE_PAGE,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_COMPANY_TEXT } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -60,6 +58,7 @@ export function AvalonCompanyTextRow(props: AvalonWorkTarget) {
 
 function CompanyText(props: AvalonWorkTarget) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const gate = useAvalonGate(
     avalonClient.companyRead.permissionStateAtom(props.environmentId),
     props.environmentId,
@@ -77,7 +76,7 @@ function CompanyText(props: AvalonWorkTarget) {
   if (gate === "offline")
     return (
       <DialogPanel>
-        <AvalonSettingsEmpty>{m(AVALON_OFFLINE_PAGE.detail)}</AvalonSettingsEmpty>
+        <AvalonSettingsEmpty>{m(offlinePage.detail)}</AvalonSettingsEmpty>
       </DialogPanel>
     );
   if (gate === "failed")

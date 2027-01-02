@@ -1,9 +1,6 @@
 import { useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AVALON_OFFLINE_PAGE,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_BILL_SENDERS,
   AVALON_BILL_SENDER_LIST as LIST,
@@ -22,6 +19,7 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonBillSenders";
 import { avalonListSend } from "@t3tools/client-runtime/avalon/avalonLists";
 import { avalonNow } from "@t3tools/client-runtime/avalon/avalonNow";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useState, type ReactNode } from "react";
 
 import { useSearchableSetting } from "../../components/settings/settingsSearch";
@@ -59,6 +57,7 @@ type ReadLine = {
 /** Settings → Connections → Billing senders, for the owner and co-owners only. */
 export function AvalonBillSendersSection(props: AvalonWorkTarget) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { environmentId, orgId } = props;
   const searchableSetting = useSearchableSetting();
   const searchId = searchableSetting("avalon-bill-senders").id;
@@ -126,7 +125,7 @@ export function AvalonBillSendersSection(props: AvalonWorkTarget) {
   );
 
   if (gate === "offline")
-    return section(<AvalonSettingsEmpty>{m(AVALON_OFFLINE_PAGE.detail)}</AvalonSettingsEmpty>);
+    return section(<AvalonSettingsEmpty>{m(offlinePage.detail)}</AvalonSettingsEmpty>);
   if (gate === "failed") return section(<AvalonGateFailed className="px-4 py-3" />);
   if (gate === "loading" || state._tag === "loading")
     return section(<AvalonSettingsLoading rows={2} />);

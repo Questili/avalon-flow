@@ -1,3 +1,4 @@
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import {
   AVALON_SETTINGS_PAGE_TITLES,
   AVALON_SETTINGS_SUBPAGE_TITLES,
@@ -136,6 +137,8 @@ function AvalonScopedPanel(props: {
 
 /** What the app says in a panel's place while its computer or project can't be changed. */
 function AvalonScopeReady(props: { readonly children: ReactNode }) {
+  const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { scope, connectedEnvironments, configPending } = useSettingsScope();
   const waiting =
     scope.kind === "unavailable" ? (
@@ -145,8 +148,9 @@ function AvalonScopeReady(props: { readonly children: ReactNode }) {
     ) : scope.kind === "environment" && connectedEnvironments.length === 0 ? (
       <p className="text-sm text-muted-foreground">
         <T>
-          Reconnect <Var>{scope.label}</Var> to change its settings.
-        </T>
+          Can't reach <Var>{scope.label}</Var>, so its settings can't be changed now.
+        </T>{" "}
+        {m(offlinePage.detail)}
       </p>
     ) : null;
   return waiting === null ? (

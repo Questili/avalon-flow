@@ -66,7 +66,7 @@ describe("AvalonReadProblem", () => {
     await expect
       .element(
         page.getByText(
-          "Couldn't load your briefs. Check your connection to the server and try again.",
+          "Couldn't load your briefs. Couldn't reach Avalon Flow. If other websites open, ask whoever runs its computer to check it. If they don't, check your internet connection.",
         ),
       )
       .toBeVisible();
@@ -103,10 +103,10 @@ describe("AvalonReadProblem", () => {
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });
 
-  it("says offline while this device has no connection, not that it failed", async () => {
+  it("says it can't reach Avalon Flow while the device itself is online, not that it failed", async () => {
     setup("fail", false);
     await using _screen = await render(screen());
-    await expect.element(page.getByText("You're offline")).toBeVisible();
+    await expect.element(page.getByText("Can't reach Avalon Flow")).toBeVisible();
     await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
     await expect.element(page.getByRole("button")).not.toBeInTheDocument();
   });

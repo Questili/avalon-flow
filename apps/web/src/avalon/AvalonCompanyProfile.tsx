@@ -18,12 +18,10 @@ import {
   type AvalonCompanyDraft,
   type AvalonCompanyFieldId,
 } from "@t3tools/client-runtime/avalon/avalonCompanyProfile";
-import {
-  AVALON_OFFLINE_PAGE,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_SETTINGS_COPY } from "@t3tools/client-runtime/avalon/avalonSettingsSpread";
 import { avalonFormTyped } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
@@ -94,6 +92,7 @@ function Notice(props: { readonly children: string; readonly onRetry?: () => voi
 
 function Permitted(props: AvalonWorkTarget) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const gate = useAvalonGate(
     avalonClient.companyRead.permissionStateAtom(props.environmentId),
     props.environmentId,
@@ -102,7 +101,7 @@ function Permitted(props: AvalonWorkTarget) {
   const searchableSetting = useSearchableSetting();
   if (gate === "refused" || state._tag === "refused")
     return <Notice>{AVALON_COMPANY.onlyOwner.detail}</Notice>;
-  if (gate === "offline") return <Notice>{m(AVALON_OFFLINE_PAGE.detail)}</Notice>;
+  if (gate === "offline") return <Notice>{m(offlinePage.detail)}</Notice>;
   if (gate === "failed")
     return (
       <AvalonSettingsSection

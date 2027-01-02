@@ -85,12 +85,10 @@ import { AvalonAwayCompactRow } from "./components/AvalonAway";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonPageFold } from "./components/AvalonPageFold";
 import { AvalonTasksKeysSection } from "./components/AvalonTasksKeysSection";
-import {
-  AVALON_OFFLINE_PAGE,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonClockText, avalonZoneLabel } from "@t3tools/client-runtime/avalon/avalonTimeZone";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import {
   AvalonFoldSection,
   AvalonGateView,
@@ -208,6 +206,7 @@ function Missing(props: {
   readonly sheet?: boolean;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const state = avalonMissingEntityState({
     hasList: props.hasList ?? !props.loading,
     failed: props.failed,
@@ -225,11 +224,7 @@ function Missing(props: {
   }
   if (state === "offline") {
     return (
-      <EmptyState
-        variant="plain"
-        title={m(AVALON_OFFLINE_PAGE.title)}
-        detail={m(AVALON_OFFLINE_PAGE.detail)}
-      />
+      <EmptyState variant="plain" title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
     );
   }
   return state === "loading" ? (

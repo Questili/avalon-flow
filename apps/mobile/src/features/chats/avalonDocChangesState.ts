@@ -26,6 +26,7 @@ export type AvalonDocChangesScreenView =
   | {
       readonly kind: "failed";
       readonly title: string;
+      readonly cause: unknown;
       readonly retryDiff: boolean;
       readonly retryDoc: boolean;
       readonly retryBefore: boolean;
@@ -60,6 +61,12 @@ export function resolveAvalonDocChangesView(input: {
     return {
       kind: "failed",
       title: diffState._tag === "failed" ? AVALON_DOCS.changesFailed : AVALON_DOCS.failed.title,
+      cause:
+        diffState._tag === "failed"
+          ? diffState.cause
+          : docState._tag === "failed"
+            ? docState.cause
+            : null,
       retryDiff: diffState._tag === "failed",
       retryDoc: docState._tag === "failed",
       retryBefore: diffState._tag === "ready" && beforeState._tag === "failed",

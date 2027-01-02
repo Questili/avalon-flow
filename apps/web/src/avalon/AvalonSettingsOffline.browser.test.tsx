@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonOfflinePage } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AuthOrchestrationReadScope, type AuthSessionState } from "@t3tools/contracts/auth";
 import { AuthAvalonChatScope } from "@t3tools/contracts/avalonAuth";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -444,12 +444,12 @@ describe("This computer in Avalon's Settings", () => {
     for (const section of ["providers", "access"]) {
       await using _screen = await openSettings(`/avalon?settings=${section}`, 1280, waiting);
       const menu = page.getByText("This computer", { exact: true });
-      await expect.element(page.getByText(mSource(AVALON_OFFLINE_PAGE.title))).toBeVisible();
+      await expect.element(page.getByText(mSource(avalonOfflinePage().title))).toBeVisible();
       expect(menu.elements()).toHaveLength(0);
       expect(panel()).toBeNull();
       // Nothing answered yet is no answer, however the read ended.
       await act(() => sessionReads(AsyncResult.fail("offline") as never));
-      await expect.element(page.getByText(mSource(AVALON_OFFLINE_PAGE.title))).toBeVisible();
+      await expect.element(page.getByText(mSource(avalonOfflinePage().title))).toBeVisible();
       expect(panel()).toBeNull();
 
       await act(() => sessionReads(HOLDS_THE_APP));

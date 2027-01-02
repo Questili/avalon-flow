@@ -6,8 +6,6 @@ import {
   avalonWorkDueText,
   avalonWorkNameOfText,
   avalonWorkStaleNotice,
-  AVALON_WORK_REFRESH_FAILED,
-  AVALON_WORK_STALE,
   type AvalonWorkNames,
 } from "./avalonWork.ts";
 const me = { _tag: "person", personId: AvalonPersonId.make("invented-owner") } as const;
@@ -49,8 +47,23 @@ describe("avalonWorkName", () => {
 
 describe("avalonWorkStaleNotice", () => {
   it.each([
-    ["offline", { message: AVALON_WORK_STALE, retry: false, tone: "offline" }],
-    ["connected", { message: AVALON_WORK_REFRESH_FAILED, retry: true, tone: "unanswered" }],
+    [
+      "offline",
+      {
+        message:
+          "Can't reach Avalon Flow. Showing the last update. If other websites open, ask whoever runs Avalon Flow's computer to check it.",
+        retry: false,
+        tone: "offline",
+      },
+    ],
+    [
+      "connected",
+      {
+        message: "Avalon Flow isn't answering. Showing the last update.",
+        retry: true,
+        tone: "unanswered",
+      },
+    ],
     ["connecting", null],
   ] as const)("on a held page that is behind, with the link %s, says %j", (link, notice) => {
     expect(avalonWorkStaleNotice(link)).toEqual(notice);
@@ -59,7 +72,8 @@ describe("avalonWorkStaleNotice", () => {
   it("offline, says when the rows shown were last read, as a chat's offline line does", () => {
     const readAt = Date.parse("2026-11-11T08:00:00.000Z");
     expect(avalonWorkStaleNotice("offline", readAt, (date) => date.toISOString())).toEqual({
-      message: "Offline. Last updated 2026-11-11T08:00:00.000Z.",
+      message:
+        "Can't reach Avalon Flow. Last updated 2026-11-11T08:00:00.000Z. If other websites open, ask whoever runs Avalon Flow's computer to check it.",
       retry: false,
       tone: "offline",
     });

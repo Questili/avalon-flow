@@ -1,8 +1,4 @@
 import { useMessages } from "gt-react";
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { avalonDocMarkdown } from "@t3tools/client-runtime/avalon/avalonChatFeed";
 import {
@@ -19,11 +15,10 @@ import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { AvalonMarkdown } from "./AvalonMarkdown";
-import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { AvalonWorkNotice } from "./AvalonWorkParts";
+import { AvalonWorkFailed, AvalonWorkNotice } from "./AvalonWorkParts";
 import { avalonClient } from "./avalonClient";
 import type { AvalonWorkTarget } from "./useAvalonWork";
 
@@ -247,23 +242,26 @@ export function AvalonDocChangesView(
         <Skeleton className="h-4 w-2/5" />
       </div>
     );
-  if (view === null)
+  if (from._tag === "refused" || to._tag === "refused")
     return (
       <AvalonWorkNotice
+        title={m(AVALON_DOCS.unavailable.title)}
+        detail={m(AVALON_DOCS.unavailable.detail)}
+      />
+    );
+  if (from._tag === "gone" || to._tag === "gone")
+    return (
+      <AvalonWorkNotice title={m(AVALON_DOCS.gone.title)} detail={m(AVALON_DOCS.gone.detail)} />
+    );
+  if (view === null)
+    return (
+      <AvalonWorkFailed
         title={AVALON_DOCS.changesFailed}
-        detail={m(AVALON_CHECK_CONNECTION)}
-        action={
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              appAtomRegistry.refresh(fromAtom);
-              appAtomRegistry.refresh(toAtom);
-            }}
-          >
-            {m(AVALON_RETRY)}
-          </Button>
-        }
+        cause={from._tag === "failed" ? from.cause : to._tag === "failed" ? to.cause : null}
+        onRetry={() => {
+          appAtomRegistry.refresh(fromAtom);
+          appAtomRegistry.refresh(toAtom);
+        }}
       />
     );
   if (view.identical) return <AvalonWorkNotice {...AVALON_DOCS.noChanges} />;

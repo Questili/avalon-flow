@@ -77,7 +77,7 @@ export function AvalonOwnConnections(
     return (
       <AvalonSettingsSection title={title}>
         {AsyncResult.isFailure(result) ? (
-          <AvalonSettingsLoadFailed onRetry={reload}>{m(COPY.loadFailed)}</AvalonSettingsLoadFailed>
+          <AvalonSettingsLoadFailed onRetry={reload} what={m(COPY.loadFailed)} cause={result} />
         ) : (
           <AvalonSettingsLoading />
         )}

@@ -1,7 +1,4 @@
-import {
-  AVALON_RETRY,
-  AVALON_CHECK_CONNECTION,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_FILES, avalonFileMoreLabel } from "@t3tools/client-runtime/avalon/avalonFiles";
@@ -36,6 +33,7 @@ import { useNowMinuteMs } from "../../lib/clock";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { PatchDiffView } from "../review/PatchDiffView";
 import { AvalonMissingLink } from "./components/AvalonFormShell";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
 import { AvalonDocChangesView } from "./AvalonDocChangesView";
 import { resolveAvalonDocChangesView } from "./avalonDocChangesState";
@@ -151,21 +149,14 @@ function AvalonDocChanges(
     );
   if (resolved.kind === "failed")
     return frame(
-      <EmptyState
-        variant="plain"
+      <AvalonLoadFailed
         title={resolved.title}
-        detail={m(AVALON_CHECK_CONNECTION)}
-        action={
-          <Button
-            tone="secondary"
-            label={m(AVALON_RETRY)}
-            onPress={() => {
-              if (resolved.retryDiff) appAtomRegistry.refresh(atom);
-              if (resolved.retryDoc) doc.refresh();
-              if (resolved.retryBefore) before.refresh();
-            }}
-          />
-        }
+        cause={resolved.cause}
+        onRetry={() => {
+          if (resolved.retryDiff) appAtomRegistry.refresh(atom);
+          if (resolved.retryDoc) doc.refresh();
+          if (resolved.retryBefore) before.refresh();
+        }}
       />,
     );
   if (resolved.kind === "loading") return frame(<AvalonWorkLoading label="Loading changes" />);
@@ -341,11 +332,10 @@ function AvalonDocHistory(props: AvalonWorkTarget & { readonly docKey: AvalonRec
       ) : state.loading ? (
         <AvalonWorkLoading label="Loading history" />
       ) : state.failed !== null ? (
-        <EmptyState
-          variant="plain"
+        <AvalonLoadFailed
           title={AVALON_DOCS.historyFailed}
-          detail={m(AVALON_CHECK_CONNECTION)}
-          action={<Button tone="secondary" label={m(AVALON_RETRY)} onPress={list.refresh} />}
+          cause={state.failed}
+          onRetry={list.refresh}
         />
       ) : (
         <ListSection>

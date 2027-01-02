@@ -1,11 +1,7 @@
 import { useMessages, type M } from "gt-react-native";
 import { LegendList } from "@legendapp/list/react-native";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-  avalonFailure,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_BILL_COMPARE,
   AVALON_BILLS,
@@ -205,21 +201,6 @@ function UnderBar(props: { readonly children: React.ReactNode }) {
   return <View style={{ paddingTop: bar }}>{props.children}</View>;
 }
 
-function Failed(props: { readonly cause: unknown; readonly onRetry: () => void }) {
-  const m = useMessages();
-  const failure = avalonFailure(props.cause, `${AVALON_BILLS.loadFailed}.`, undefined, m);
-  return (
-    <EmptyState
-      variant="plain"
-      title={AVALON_BILLS.loadFailed}
-      detail={failure.retry ? m(AVALON_CHECK_CONNECTION) : failure.text}
-      {...(failure.retry
-        ? { action: <Button tone="secondary" label={m(AVALON_RETRY)} onPress={props.onRetry} /> }
-        : {})}
-    />
-  );
-}
-
 /** The empty page's way in: the same chat Money's Add › Scan bills opens, for who may add bills. */
 function ScanBills(props: AvalonWorkTarget) {
   const m = useMessages();
@@ -284,7 +265,11 @@ function Batches(props: AvalonWorkTarget) {
         </UnderBar>
       ) : state.failed !== null ? (
         <UnderBar>
-          <Failed cause={state.failed} onRetry={list.refresh} />
+          <AvalonLoadFailed
+            title={AVALON_BILLS.loadFailed}
+            cause={state.failed}
+            onRetry={list.refresh}
+          />
         </UnderBar>
       ) : state.records.length === 0 ? (
         <UnderBar>
@@ -428,7 +413,11 @@ function Review(props: AvalonWorkTarget & { readonly batchId: string }) {
           ) : state._tag === "loading" ? (
             <AvalonWorkLoading label="Loading bills" />
           ) : (
-            <Failed cause={state.cause} onRetry={refresh} />
+            <AvalonLoadFailed
+              title={AVALON_BILLS.loadFailed}
+              cause={state.cause}
+              onRetry={refresh}
+            />
           )}
         </UnderBar>
       </Frame>

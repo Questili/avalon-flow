@@ -1,5 +1,5 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_MEMORY_FORGOTTEN,
@@ -139,9 +139,11 @@ function AvalonMemoryBody({
       <AvalonSettingsPage>
         <AvalonSettingsSection title={AVALON_MEMORY_SETTINGS.remembered}>
           {AsyncResult.isFailure(result) ? (
-            <AvalonSettingsLoadFailed onRetry={() => appAtomRegistry.refresh(listAtom)}>
-              {AVALON_MEMORY_LOAD_FAILED}
-            </AvalonSettingsLoadFailed>
+            <AvalonSettingsLoadFailed
+              onRetry={() => appAtomRegistry.refresh(listAtom)}
+              what={AVALON_MEMORY_LOAD_FAILED}
+              cause={result}
+            />
           ) : (
             <AvalonSettingsLoading rows={4} />
           )}
@@ -380,7 +382,7 @@ function AvalonMemoryItemDialog(
       )}
       {review.text === null ? (
         <Button type="button" variant="outline" onClick={() => void review.read()}>
-          {m(AVALON_SCREEN_COPY.retryFullText)}
+          {m(AVALON_RETRY)}
         </Button>
       ) : null}
       {item.state === "only_owner" && (review.selected || review.text != null) ? (

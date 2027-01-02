@@ -95,6 +95,7 @@ describe("resolveAvalonDocChangesView", () => {
     ).toEqual({
       kind: "failed",
       title: AVALON_DOCS.failed.title,
+      cause: new Error("timeout"),
       retryDiff: false,
       retryDoc: true,
       retryBefore: false,
@@ -112,6 +113,7 @@ describe("resolveAvalonDocChangesView", () => {
     ).toEqual({
       kind: "failed",
       title: AVALON_DOCS.failed.title,
+      cause: new Error("doc failed"),
       retryDiff: false,
       retryDoc: true,
       retryBefore: true,
@@ -129,6 +131,7 @@ describe("resolveAvalonDocChangesView", () => {
     ).toEqual({
       kind: "failed",
       title: AVALON_DOCS.changesFailed,
+      cause: new Error("diff failed"),
       retryDiff: true,
       retryDoc: true,
       retryBefore: false,

@@ -1,4 +1,6 @@
-import { T } from "gt-react";
+import { avalonOfflineLine } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import { T, useMessages } from "gt-react";
 import type { ComponentProps } from "react";
 
 import { cn } from "../lib/utils";
@@ -36,6 +38,17 @@ export function AvalonPageLine(props: Omit<ComponentProps<"p">, "className" | "r
       )}
       {...props}
     />
+  );
+}
+
+/** Over a list that is still up after the connection went: which side it is, and what to do. */
+export function AvalonOfflineLine(props: { readonly className?: string }) {
+  const m = useMessages();
+  const deviceOffline = useAvalonDeviceOffline();
+  return (
+    <p role="status" className={cn("text-xs text-muted-foreground", props.className)}>
+      {avalonOfflineLine({ deviceOffline, time: null, reconnect: "none" }, m)}
+    </p>
   );
 }
 

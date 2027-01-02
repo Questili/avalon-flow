@@ -130,7 +130,7 @@ export function useAvalonComposerAttachments(input: {
   const blockReason =
     fileAttachmentCapabilityBlockReason({ ...capability, environmentId, files: draft.files }) ??
     reattachReason ??
-    (failed === undefined ? null : `'${failed.name}' did not upload. Retry it or remove it.`);
+    (failed === undefined ? null : `'${failed.name}' did not upload. Try it again or remove it.`);
 
   const store = () => useComposerDraftStore.getState();
 
@@ -402,7 +402,10 @@ export function useAvalonComposerAttachments(input: {
     await awaitAttachmentUploads(waiting.map((attachment) => attachment.id));
     const uploaded = getUploadedAttachments({ environmentId, images: waiting });
     if (uploaded === null)
-      return { _tag: "blocked", reason: "An attachment did not upload. Retry it or remove it." };
+      return {
+        _tag: "blocked",
+        reason: "An attachment did not upload. Try it again or remove it.",
+      };
     return {
       _tag: "ready",
       taken: waiting.map((attachment) => attachment.id),

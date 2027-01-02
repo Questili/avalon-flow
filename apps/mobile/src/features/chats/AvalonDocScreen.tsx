@@ -97,6 +97,7 @@ import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { ThreadMarkdownImage } from "../threads/ThreadMarkdownImage";
 import { AvalonDocReadersRow } from "./components/AvalonDocReadersRow";
+import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonLoading } from "./components/AvalonScreenState";
 import { AvalonDetailSkeleton } from "./components/AvalonSkeletons";
 import { AvalonWorkFrame } from "./components/AvalonWorkPieces";
@@ -261,18 +262,11 @@ function AvalonDocStates(props: DocTarget) {
           detail={m(AVALON_DOCS.unavailable.detail)}
         />
       ) : (
-        <EmptyState
-          variant="plain"
-          {...AVALON_DOCS.failed}
-          action={
-            <Button
-              tone="secondary"
-              label={m(AVALON_RETRY)}
-              loading={reconnecting}
-              disabled={reconnecting}
-              onPress={() => retry(refresh)}
-            />
-          }
+        <AvalonLoadFailed
+          title={AVALON_DOCS.failed.title}
+          cause={state.cause}
+          onRetry={() => retry(refresh)}
+          retrying={reconnecting}
         />
       )}
     </AvalonWorkFrame>

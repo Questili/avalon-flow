@@ -1,4 +1,4 @@
-import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { avalonConnectionHelp } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_FILES } from "@t3tools/client-runtime/avalon/avalonFiles";
 import { errorDisplayMessage, errorI18nMessage } from "@t3tools/client-runtime/errors";
 import { shouldRetryThreadOutboxDelivery } from "@t3tools/client-runtime/state/thread-outbox";
@@ -56,7 +56,7 @@ export function avalonUploadProblem(
     !upload.connected ||
     (shouldRetryThreadOutboxDelivery(error) && !answered(error) && !answered(causeOf(error)))
   )
-    return `${nothing} ${m(AVALON_CHECK_CONNECTION)}`;
+    return `${nothing} ${m(avalonConnectionHelp())}`;
   // Only words written for a person: an unmarked error is the system's own.
   const said = errorI18nMessage(error) === undefined ? null : errorDisplayMessage(error, m);
   if (said !== null) return `${nothing} ${said}`;

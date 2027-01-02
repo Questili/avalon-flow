@@ -7,6 +7,7 @@ import {
   type AvalonReadState,
   type AvalonReadWords,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scheduleAvalonBounded } from "@t3tools/shared/avalonBoundedTimer";
@@ -65,7 +66,12 @@ export function AvalonReadProblem(props: {
     };
   }, [timing]);
   const frame = useRef<HTMLDivElement>(null);
-  const view = avalonReadView(props.state, { words: props.words, phase, offline }, m);
+  const deviceOffline = useAvalonDeviceOffline();
+  const view = avalonReadView(
+    props.state,
+    { words: props.words, phase, offline, deviceOffline },
+    m,
+  );
   // With nothing to show the frame goes, unless Try again put focus in it: then it stays, empty,
   // so focus doesn't drop to the page.
   if (view === null && props.children === undefined && attempt === 0) return null;

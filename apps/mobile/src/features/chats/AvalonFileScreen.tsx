@@ -15,6 +15,7 @@ import {
   avalonFileSendable,
   AVALON_FILE_SEND,
 } from "@t3tools/client-runtime/avalon/avalonFileSend";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { AvalonFileId, AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonFilesGetResult } from "@t3tools/contracts/avalonFiles";
@@ -146,6 +147,7 @@ function AvalonFileView(
 ) {
   const navigation = useNavigation();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { environmentId, orgId, fileId } = props;
   const closed = useAvalonFileClosed(environmentId);
   const result = useAvalonFileItem(props, fileId);
@@ -195,11 +197,7 @@ function AvalonFileView(
         ) : failure.kind === "gone" || failure.kind === "refused" ? (
           <EmptyState variant="plain" {...closed(AVALON_FILES.viewerGone)} />
         ) : !connected ? (
-          <EmptyState
-            variant="plain"
-            title={m(AVALON_FILES.offline.title)}
-            detail={m(AVALON_FILES.offline.detail)}
-          />
+          <EmptyState variant="plain" title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
         ) : (
           <AvalonLoadFailed
             title={m(AVALON_FILES.openFailed)}

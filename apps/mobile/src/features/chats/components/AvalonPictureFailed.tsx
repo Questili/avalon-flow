@@ -1,7 +1,5 @@
-import {
-  AVALON_CHECK_CONNECTION,
-  AVALON_RETRY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 
@@ -24,6 +22,7 @@ export function AvalonPictureFailed(props: {
   const grows = useAvalonTextGrows();
   const gt = useGT();
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   return (
     <View
       className={cn(
@@ -45,9 +44,7 @@ export function AvalonPictureFailed(props: {
         accessibilityLiveRegion="polite"
         className="text-center text-foreground-muted"
       >
-        {props.problem === "offline"
-          ? m(AVALON_CHECK_CONNECTION)
-          : gt`This picture couldn't be loaded.`}
+        {props.problem === "offline" ? m(help) : gt`This picture couldn't be loaded.`}
       </Text>
       <View className="flex-row flex-wrap items-center justify-center gap-2 pt-1">
         <Button

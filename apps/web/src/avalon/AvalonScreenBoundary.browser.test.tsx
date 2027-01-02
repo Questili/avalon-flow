@@ -111,7 +111,7 @@ async function openMissingCode(answers: () => Promise<Response>) {
 }
 const noRoute = () => Promise.reject(new TypeError("No route"));
 const reloadApp = page.getByRole("button", { name: "Reload app" });
-const checkConnection = page.getByText(/^Check your connection to the server/);
+const checkConnection = page.getByText(/^Try again in a minute/);
 
 // Any other reload in these fails the file: the runner reports its page was reloaded.
 it("says so in the page's place when its code doesn't arrive, and never reloads without the app", async () => {

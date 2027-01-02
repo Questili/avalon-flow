@@ -1,7 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { AVALON_COMPANY_CHANGES } from "@t3tools/client-runtime/avalon/avalonCompanyChanges";
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import {
   AVALON_COMPANY,
   AVALON_COUNTRY_FIRST,
@@ -24,6 +23,7 @@ import {
   avalonWaitsForOwner,
 } from "@t3tools/client-runtime/avalon/avalonWaitsForOwner";
 import { avalonZoneLabel, avalonZoneName } from "@t3tools/client-runtime/avalon/avalonTimeZone";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonCompanyProfile } from "@t3tools/contracts/avalonFinance";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
@@ -342,6 +342,7 @@ function PromisesRow(props: AvalonWorkTarget) {
 function CompanyTimeZone(props: AvalonWorkTarget) {
   const gt = useGT();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const canSet = useAtomValue(avalonClient.timeZoneSet.permissionAtom(props.environmentId));
   const set = useAtomCommand(avalonClient.timeZoneSet, { reportFailure: false });
   const [problem, setProblem] = useState<string | null>(null);
@@ -363,7 +364,7 @@ function CompanyTimeZone(props: AvalonWorkTarget) {
       </ListSection>
     ) : link === "offline" ? (
       <ListSection title={AVALON_COMPANY.timeZone}>
-        <ListRowLayout label={m(AVALON_OFFLINE_PAGE.detail)} />
+        <ListRowLayout label={m(offlinePage.detail)} />
       </ListSection>
     ) : null;
   const about =

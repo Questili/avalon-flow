@@ -16,7 +16,7 @@ import {
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
 import { AVALON_GATE_FAILED, type AvalonGate } from "@t3tools/client-runtime/avalon/avalonAccess";
-import { AVALON_OFFLINE_PAGE } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { retryAvalonAccess } from "./avalonClient";
 import { useAvalonHost } from "./useAvalonHost";
 
@@ -75,6 +75,31 @@ export function AvalonLoadFailed(props: {
   );
 }
 
+/** The same under a screen-wide heading: what failed as the title, why and what to do below. */
+export function AvalonWorkFailed(props: {
+  readonly title: string;
+  readonly cause: unknown;
+  readonly onRetry: () => void;
+}) {
+  const m = useMessages();
+  const failure = avalonFailure(props.cause, "", undefined, m);
+  return (
+    <AvalonWorkNotice
+      title={props.title}
+      detail={failure.text.trim()}
+      {...(failure.retry
+        ? {
+            action: (
+              <Button size="sm" variant="outline" onClick={props.onRetry}>
+                {m(AVALON_RETRY)}
+              </Button>
+            ),
+          }
+        : {})}
+    />
+  );
+}
+
 /** A gated page before its reads: skeleton rows, offline, or the page's own refusal. */
 export function AvalonGateView(props: {
   readonly gate: Exclude<AvalonGate, null>;
@@ -84,15 +109,13 @@ export function AvalonGateView(props: {
   readonly label: string;
 }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   if (props.gate === "refused") return <AvalonWorkNotice {...props.refused} />;
   if (props.gate === "offline")
     return props.offline ? (
       <AvalonWorkNotice {...props.offline} />
     ) : (
-      <AvalonWorkNotice
-        title={m(AVALON_OFFLINE_PAGE.title)}
-        detail={m(AVALON_OFFLINE_PAGE.detail)}
-      />
+      <AvalonWorkNotice title={m(offlinePage.title)} detail={m(offlinePage.detail)} />
     );
   if (props.gate === "failed") return <AvalonGateFailed />;
   return (

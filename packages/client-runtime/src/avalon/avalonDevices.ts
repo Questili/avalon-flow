@@ -34,7 +34,7 @@ export const AVALON_DEVICES_COPY = {
   replaces: "Making a new one cancels this one.",
   renew: "Make a new link",
   dropped:
-    "The connection dropped before the link could be shown. Make a new link once you're back online.",
+    "The connection dropped before the link could be shown. Make a new link once you're connected again.",
   scan: "Scan this with the new phone, or open the link in the new browser.",
   expired: "This link has run out",
   expiredDetail: `Links work for ${AVALON_DEVICE_LINK_TTL_MINUTES} minutes. Make a new one for the device.`,

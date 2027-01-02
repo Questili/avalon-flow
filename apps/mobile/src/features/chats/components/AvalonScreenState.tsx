@@ -1,4 +1,8 @@
-import { AVALON_HOST_OFFLINE, AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import {
+  useAvalonDeviceOffline,
+  useAvalonOfflinePage,
+} from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
+import { AVALON_RETRY } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_ONLY } from "../../../lib/avalonOnly";
 import { useAtomValue } from "@effect/atom-react";
 import { AVALON_CHAT_COPY } from "@t3tools/client-runtime/avalon/avalonChatFeed";
@@ -122,10 +126,7 @@ export function AvalonScreenState(props: {
       return <AvalonLoading label="Loading Avalon Flow" onRetry={props.onRetry} />;
     case "offline":
       return (
-        <AvalonOfflineState
-          environmentId={host._tag === "host" ? host.environmentId : null}
-          resource="Chats load"
-        />
+        <AvalonOfflineState environmentId={host._tag === "host" ? host.environmentId : null} />
       );
     case "noHost":
       return (
@@ -261,24 +262,16 @@ export function AvalonLoading(props: {
   );
 }
 
-/** Offline with nothing cached: what loads once Avalon is back, and Reconnect. */
-export function AvalonOfflineState(props: {
-  readonly environmentId: EnvironmentId | null;
-  /** "Chats load", finished as "… when the Avalon environment reconnects." */
-  readonly resource: string;
-}) {
+/** Offline with nothing cached: which side it is, what to do, and Reconnect. */
+export function AvalonOfflineState(props: { readonly environmentId: EnvironmentId | null }) {
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { status, reconnect } = useAvalonReconnect(props.environmentId);
-  const teammate = useAvalonAppShell() === "chatOnly";
   return (
     <EmptyState
       variant="plain"
-      title={status === "failed" ? "Couldn't reconnect to Avalon Flow" : m(AVALON_HOST_OFFLINE)}
-      detail={
-        teammate
-          ? `${props.resource} when you're back online.`
-          : `${props.resource} when Avalon Flow reconnects.`
-      }
+      title={status === "failed" ? "Couldn't reconnect to Avalon Flow" : m(offlinePage.title)}
+      detail={m(offlinePage.detail)}
       {...(reconnect === null
         ? {}
         : {
@@ -390,7 +383,7 @@ export function AvalonStandInNotice(props: {
   );
 }
 
-/** "Offline. Last updated 9:41." over a cached inbox, with Reconnect; nothing while it is live. */
+/** "Can't reach Avalon Flow. Last updated 9:41." over a cached inbox, with Reconnect; nothing while it is live. */
 export function AvalonInboxNotice(props: {
   readonly state: AvalonReadyState;
   /** Padding for the notice, so nothing pads the list when there is none. */
@@ -398,7 +391,15 @@ export function AvalonInboxNotice(props: {
 }) {
   const { status, reconnect } = useAvalonReconnect(props.state.environmentId);
   const slow = useAvalonSlowRefresh(props.state.connected && !props.state.inbox.live);
-  const notice = avalonInboxNotice(props.state, slow, status, (date) => formatAvalonTime(date));
+  const m = useMessages();
+  const notice = avalonInboxNotice(
+    props.state,
+    slow,
+    useAvalonDeviceOffline(),
+    status,
+    (date) => formatAvalonTime(date),
+    m,
+  );
   if (notice === null) {
     return (
       <AvalonStandInNotice environmentId={props.state.environmentId} className={props.className} />
@@ -463,7 +464,7 @@ export function AvalonMessageSeeking(props: {
     return (
       <Notice
         icon="wifi.slash"
-        message={gt`That message opens once you're back online.`}
+        message={gt`That message opens once you're connected again.`}
         onDismiss={props.onDismiss}
         floating
       />

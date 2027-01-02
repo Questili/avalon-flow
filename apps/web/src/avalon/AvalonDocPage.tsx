@@ -10,11 +10,7 @@ import { useAvalonOwnerLevel } from "./useAvalonOwnerLevel";
 import { AvalonBackToChat } from "./AvalonBackToChat";
 import { useAvalonFormDiscard } from "./AvalonFormDiscard";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AVALON_RETRY,
-  AVALON_CHECK_CONNECTION,
-  avalonFailureText,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_RETRY, avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { FileDiff } from "@pierre/diffs/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -50,6 +46,7 @@ import {
   avalonDocSinceLooked,
 } from "@t3tools/client-runtime/avalon/avalonSinceLooked";
 import { avalonWorkReadState } from "@t3tools/client-runtime/avalon/avalonWorkForms";
+import { useAvalonConnectionHelp } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import type { AvalonFileId, AvalonWidgetId } from "@t3tools/contracts/avalonChat";
 import type { AvalonDocDetail } from "@t3tools/contracts/avalonDocs";
 import type { AvalonRecordKey } from "@t3tools/contracts/avalonWork";
@@ -106,7 +103,7 @@ import { AvalonDocReadersRow } from "./AvalonDocReadersRow";
 import { avalonDocPreviewFile, useAvalonOpenHere } from "./AvalonFilePreview";
 import { openDestination } from "./AvalonNotifications";
 import { useAvalonPageVisible } from "./AvalonSinceLookedLine";
-import { AvalonWorkNotice, AvalonLoadFailed } from "./AvalonWorkParts";
+import { AvalonWorkFailed, AvalonWorkNotice, AvalonLoadFailed } from "./AvalonWorkParts";
 import { avalonClient } from "./avalonClient";
 import { avalonTakeLostFocus } from "./avalonFocus";
 import { useNowMinuteMs } from "./useAvalonClock";
@@ -505,14 +502,7 @@ export function AvalonDocPage(
           }
         />
       ) : state._tag === "failed" ? (
-        <AvalonWorkNotice
-          {...AVALON_DOCS.failed}
-          action={
-            <Button size="sm" variant="outline" onClick={refresh}>
-              {m(AVALON_RETRY)}
-            </Button>
-          }
-        />
+        <AvalonWorkFailed title={AVALON_DOCS.failed.title} cause={state.cause} onRetry={refresh} />
       ) : doc === null ? (
         <div
           className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pt-8"
@@ -703,6 +693,7 @@ function AvalonDocChanges(
   },
 ) {
   const m = useMessages();
+  const help = useAvalonConnectionHelp();
   const { doc, comparing } = props;
   const { names } = props.directory;
   const now = new Date(useNowMinuteMs());
@@ -735,7 +726,7 @@ function AvalonDocChanges(
     return (
       <AvalonWorkNotice
         title={AVALON_DOCS.changesFailed}
-        detail={m(AVALON_CHECK_CONNECTION)}
+        detail={m(help)}
         action={
           <Button size="sm" variant="outline" onClick={() => appAtomRegistry.refresh(atom)}>
             {m(AVALON_RETRY)}

@@ -1,4 +1,3 @@
-import { AVALON_CHECK_CONNECTION } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useMessages, T, useGT } from "gt-react";
 import {
   Component,
@@ -14,7 +13,7 @@ import { Button } from "../components/ui/button";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { reportClientError } from "../lib/clientErrorReporting";
 import { AvalonPageLine } from "./AvalonPageLine";
-import { AvalonDialogFailed, AvalonScreenFailed } from "./AvalonScreenBoundary";
+import { AvalonDialogFailed, AvalonScreenFailed, useAvalonCodeHelp } from "./AvalonScreenBoundary";
 
 /** Parts whose code failed to arrive, each able to ask for it again. */
 const failedParts = new Set<() => void>();
@@ -173,8 +172,9 @@ function RetryLabel() {
 
 function AvalonLazyFailedButton(props: { readonly onRetry: () => void }) {
   const m = useMessages();
+  const help = useAvalonCodeHelp();
   return (
-    <Button size="sm" variant="outline" onClick={props.onRetry} title={m(AVALON_CHECK_CONNECTION)}>
+    <Button size="sm" variant="outline" onClick={props.onRetry} title={m(help)}>
       <RetryLabel />
     </Button>
   );
@@ -185,9 +185,10 @@ function AvalonLazyFailedLine(props: {
   readonly onDismiss: (() => void) | null;
 }) {
   const m = useMessages();
+  const help = useAvalonCodeHelp();
   return (
     <AvalonPageLine>
-      <T>This didn't load.</T> {m(AVALON_CHECK_CONNECTION)}{" "}
+      <T>This didn't load.</T> {m(help)}{" "}
       <Button size="xs" variant="outline" onClick={props.onRetry}>
         <RetryLabel />
       </Button>{" "}
@@ -202,10 +203,11 @@ function AvalonLazyFailedLine(props: {
 
 function AvalonLazyFailedBlock(props: { readonly onRetry: () => void }) {
   const m = useMessages();
+  const help = useAvalonCodeHelp();
   return (
     <div role="status" className="flex flex-col items-center gap-3 p-6 text-center text-sm">
       <p className="text-muted-foreground">
-        <T>This didn't load.</T> {m(AVALON_CHECK_CONNECTION)}
+        <T>This didn't load.</T> {m(help)}
       </p>
       <Button size="sm" variant="outline" onClick={props.onRetry}>
         <RetryLabel />

@@ -6,10 +6,8 @@ import {
 import { AVALON_NOT_LIVE_YET } from "@t3tools/client-runtime/avalon/engine/drafts";
 import { AVALON_NAV_ARCHIVED_LABEL } from "@t3tools/client-runtime/avalon/avalonNavCopy";
 import { AVALON_SCREEN_COPY } from "@t3tools/client-runtime/avalon/avalonScreenCopy";
-import {
-  AVALON_OFFLINE_PAGE,
-  AVALON_READ_COPY,
-} from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { AVALON_READ_COPY } from "@t3tools/client-runtime/avalon/avalonAnswers";
+import { useAvalonOfflinePage } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonWorkListView } from "@t3tools/client-runtime/avalon/avalonWorkForms";
 import { useGT, useLocale, useMessages, type M } from "gt-react-native";
@@ -61,6 +59,7 @@ export function AvalonSpacesStatus(props: {
   const { environmentId } = props.target;
   const gt = useGT();
   const m = useMessages();
+  const offlinePage = useAvalonOfflinePage();
   const { gap, stale } = avalonWorkListView(dock.state, {
     count: dock.places.length + dock.drafts.length,
     offline: avalonHostLink(useAvalonHostAt(environmentId)) === "offline",
@@ -92,16 +91,16 @@ export function AvalonSpacesStatus(props: {
           {...(onNew === null ? {} : { actionLabel: gt`New Space`, onAction: onNew })}
         />
       ) : (
-        <EmptyState variant="plain" {...GAP_COPY[gap](m)} />
+        <EmptyState variant="plain" {...GAP_COPY[gap](m, offlinePage)} />
       )}
     </>
   );
 }
 
 const GAP_COPY = {
-  offline: (m: M) => ({
-    title: m(AVALON_OFFLINE_PAGE.title),
-    detail: m(AVALON_OFFLINE_PAGE.detail),
+  offline: (m: M, page: ReturnType<typeof useAvalonOfflinePage>) => ({
+    title: m(page.title),
+    detail: m(page.detail),
   }),
   refused: (m: M) => ({
     title: m(AVALON_READ_COPY.refused),

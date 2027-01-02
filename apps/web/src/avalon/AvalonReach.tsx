@@ -1,3 +1,4 @@
+import { avalonFailureText } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { useAtomValue } from "@effect/atom-react";
 import {
   AVALON_REACH_COPY,
@@ -60,11 +61,12 @@ const { useMayRestrict, useAvalonReachData } = makeAvalonReachHooks(avalonHookAp
 
 function useAvalonReach(target: AvalonReachTarget) {
   const m = useMessages();
-  const { change, input, failed, busy, note } = useAvalonReachData(target, m);
+  const { change, input, failed, cause, busy, note } = useAvalonReachData(target, m);
   const [asking, setAsking] = useState<AvalonReachChange | null>(null);
   return {
     input,
     failed,
+    cause,
     busy,
     note,
     asking,
@@ -121,8 +123,11 @@ function ReachNote(props: { readonly state: AvalonReachState }) {
 }
 
 function ReachWaiting(props: { readonly state: AvalonReachState }) {
+  const m = useMessages();
   return props.state.failed ? (
-    <AvalonSettingsEmpty>{AVALON_REACH_COPY.loadFailed}</AvalonSettingsEmpty>
+    <AvalonSettingsEmpty>
+      {avalonFailureText(props.state.cause, AVALON_REACH_COPY.loadFailed, undefined, m)}
+    </AvalonSettingsEmpty>
   ) : (
     <AvalonSettingsLoading rows={2} />
   );
@@ -130,9 +135,12 @@ function ReachWaiting(props: { readonly state: AvalonReachState }) {
 
 /** The agent page's own look while the lists come. */
 function AgentReachWaiting(props: { readonly state: AvalonReachState }) {
+  const m = useMessages();
   return (
     <p className="text-sm text-muted-foreground">
-      {props.state.failed ? AVALON_REACH_COPY.loadFailed : AVALON_SETTINGS_COPY.loading}
+      {props.state.failed
+        ? avalonFailureText(props.state.cause, AVALON_REACH_COPY.loadFailed, undefined, m)
+        : AVALON_SETTINGS_COPY.loading}
     </p>
   );
 }

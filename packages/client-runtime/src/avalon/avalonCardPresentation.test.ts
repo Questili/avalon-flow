@@ -382,25 +382,25 @@ describe("avalonCardView", () => {
     expect(lines({ ...stopped, failure: "model_not_offered" })).toEqual([
       [
         "detail",
-        "This server's AI provider doesn't offer the model this task asked for. Ask the agent to start it again on its own model.",
+        "The AI account doesn't offer the model this task asked for. Ask the agent to start it again on its own model.",
       ],
     ]);
     expect(lines({ ...stopped, failure: "signed_out" })).toEqual([
       [
         "detail",
-        "This server's AI provider is signed out. Sign it in again in Settings, then ask the agent to start the task again.",
+        "The AI account is signed out. Sign it in again in Settings, then ask the agent to start the task again.",
       ],
     ]);
     expect(lines({ ...stopped, failure: "unreachable" })).toEqual([
       [
         "detail",
-        "This server couldn't reach its AI provider. Ask the agent to start the task again in a few minutes.",
+        "Avalon Flow couldn't reach the AI account. Ask the agent to start the task again in a few minutes.",
       ],
     ]);
     expect(lines({ ...stopped, failure: "usage_limit" })).toEqual([
       [
         "detail",
-        "The AI provider's usage limit is reached. Ask the agent to start the task again once it resets.",
+        "The AI account has reached its limit. Ask the agent to start the task again once it resets.",
       ],
     ]);
   });

@@ -112,12 +112,14 @@ export const AVALON_ENGINE_MANAGE_COPY = {
   whichOnes: (which: string) => msg`Which ones: ${{ which }}`,
   /** `details` is how many: "32 details". */
   cantSee: (details: string) => msg`Can't see ${{ details }}`,
-  offlineOpensLater: msg("You're offline. This opens when you're back."),
+  offlineOpensLater: msg("You're not connected to Avalon Flow. This opens when you're back."),
   loadFailed: msg("Couldn't load this"),
   deviceCantManageDetail: msg(
     "This device can't manage Spaces. Use one you signed in as an owner.",
   ),
-  offlineReadOnly: msg("You're offline. You can read this, and change it when you're back."),
+  offlineReadOnly: msg(
+    "You're not connected to Avalon Flow. You can read this, and change it when you're back.",
+  ),
   deviceReadOnly: msg("This device can only read this."),
   askForAutomation: msg("Ask your agent to add something, like telling you when a record is late."),
   onlyOwnersSeeSpace: (space: string) => msg`${{ space }}. Only owners see this.`,

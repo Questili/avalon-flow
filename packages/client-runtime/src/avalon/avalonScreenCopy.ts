@@ -15,7 +15,6 @@ export const AVALON_SCREEN_COPY = {
   noSpacesYetLower: msg("No spaces yet"),
   backToChat: msg("Back to chat"),
   letTeamKnowCount: (count: number) => msg`Let the team know (${{ count }})`,
-  retryFullText: msg("Retry full text"),
   removeFromSelection: msg("Remove from selection"),
   selectForSharing: msg("Select for sharing"),
   pickADay: msg("Pick a day"),

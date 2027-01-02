@@ -7,12 +7,14 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import {
-  AVALON_CHECK_CONNECTION,
   AVALON_PAGE_FAILED,
   AVALON_RETRY,
   AVALON_READ_COPY,
+  AVALON_SERVICE_SLOW,
+  avalonConnectionHelp,
 } from "@t3tools/client-runtime/avalon/avalonAnswers";
 import { AVALON_HELP_COPY } from "@t3tools/client-runtime/avalon/avalonHelp";
+import { useAvalonDeviceOffline } from "@t3tools/client-runtime/avalon/react/useAvalonConnectionWords";
 import { useAvalonTryAgain } from "@t3tools/client-runtime/avalon/react/useAvalonTryAgain";
 import { T, useMessages } from "gt-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -134,8 +136,15 @@ export function AvalonDialogFailed(props: Failure & { readonly onDismiss: () => 
   );
 }
 
+/** What failed here is the app's own code, which Avalon Flow's computer may not be the one serving. */
+export const useAvalonCodeHelp = () => {
+  const offline = useAvalonDeviceOffline();
+  return offline ? avalonConnectionHelp(true) : AVALON_SERVICE_SLOW;
+};
+
 function FailedActions(props: Failure & { readonly reload?: boolean }) {
   const m = useMessages();
+  const help = useAvalonCodeHelp();
   // Not `window.location`: the desktop app's path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const { copyToClipboard, isCopied } = useCopyToClipboard();
@@ -198,7 +207,7 @@ function FailedActions(props: Failure & { readonly reload?: boolean }) {
       ) : null}
       {unreachable ? (
         <p role="status" className="w-full text-xs text-muted-foreground">
-          {m(AVALON_CHECK_CONNECTION)}
+          {m(help)}
         </p>
       ) : null}
     </>

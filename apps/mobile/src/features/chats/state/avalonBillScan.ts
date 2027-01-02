@@ -1,5 +1,6 @@
 import type { AvalonGate } from "@t3tools/client-runtime/avalon/avalonAccess";
 import {
+  AVALON_BILLS,
   avalonBillFileRefusal,
   type AvalonBillReaderState,
 } from "@t3tools/client-runtime/avalon/avalonBills";
@@ -10,7 +11,7 @@ import type { AvalonSharedFile } from "./avalonSharedFile";
 /** Why bills can't be scanned, wherever the phone would offer it. */
 export const AVALON_BILL_SCAN = {
   refused: msg("Only an owner can scan bills."),
-  offline: msg("You're offline. Bills can be scanned once you're back."),
+  offline: AVALON_BILLS.offline,
   none: msg("Bills can't be scanned yet: there's no agent to read them."),
   failed: msg("Couldn't check who reads your bills"),
 };

@@ -212,14 +212,14 @@ export const AVALON_GUIDE_TOPICS: readonly AvalonGuideTopic[] = [
     id: "support",
     title: msg("Support & diagnostics"),
     summary: msg(
-      "Find your host's support contact, legal links, and diagnostic details to share if something looks off.",
+      "Find your company's support contact, legal links, and diagnostic details to share if something looks off.",
     ),
     bullets: [
       msg(
-        "Copy diagnostic details in one tap to share app version, connection state, and host status.",
+        "Copy diagnostic details in one tap to share the app version, the connection, and how Avalon Flow's computer is doing.",
       ),
       msg(
-        "Your company's host stores messages and records. AI providers receive what agents work on. Apple or Google can receive message text in phone alerts.",
+        "Avalon Flow's computer stores your company's messages and records. AI providers receive what agents work on. Apple or Google can receive message text in phone alerts.",
       ),
     ],
     actions: [],

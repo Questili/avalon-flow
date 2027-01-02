@@ -148,9 +148,11 @@ export function AvalonTemplatesSection(props: AvalonWorkTarget) {
       {state._tag === "loading" ? (
         <AvalonSettingsLoading rows={2} />
       ) : state._tag !== "ready" ? (
-        <AvalonSettingsLoadFailed onRetry={recipes.refresh}>
-          {AVALON_TEMPLATES.loadFailed}
-        </AvalonSettingsLoadFailed>
+        <AvalonSettingsLoadFailed
+          onRetry={recipes.refresh}
+          what={AVALON_TEMPLATES.loadFailed}
+          cause={state._tag === "failed" ? state.cause : null}
+        />
       ) : groups.length === 0 ? (
         <AvalonSettingsEmpty>{AVALON_TEMPLATES.empty}</AvalonSettingsEmpty>
       ) : (
