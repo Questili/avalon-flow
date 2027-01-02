@@ -37,6 +37,7 @@ import { withRuns } from "../triggers/deferralRuns.ts";
 import {
   OUTSIDE_INDEX_ID_PREFIX,
   buildIndex,
+  indexBuiltBefore,
   indexIsStale,
   outsideIndexRef,
 } from "./buildIndex.ts";
@@ -480,6 +481,7 @@ interface CommitRecord {
 }
 
 const make = Effect.gen(function* () {
+  const startedAt = yield* Clock.currentTimeMillis;
   const config = yield* MemoryConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -1402,7 +1404,11 @@ const make = Effect.gen(function* () {
     }
     const now = yield* Clock.currentTimeMillis;
     const ownerTimeZone = yield* cache.ownerTimeZone(orgId);
-    if (snapshot.index === undefined || indexIsStale(snapshot.index, now)) {
+    if (
+      snapshot.index === undefined ||
+      indexIsStale(snapshot.index, now) ||
+      indexBuiltBefore(snapshot.index, startedAt)
+    ) {
       const reads = yield* cache.lastReads(orgId).pipe(Effect.orElseSucceed(() => ({})));
       const bodies = new Map(snapshot.items.map(({ head, body }) => [head.path, body]));
       const known = yield* indexed(orgId, snapshot.items);
@@ -1685,7 +1691,9 @@ const make = Effect.gen(function* () {
             const runsChanged = items.some((head, at) => head !== heads[at]);
             // An index kept from before still lists what was forgotten since.
             const kept = snapshot.index ?? snapshot.files.get("INDEX.md") ?? "";
-            const isStale = [...gone].some((file) => kept.includes(`(${file})`));
+            const isStale =
+              indexBuiltBefore(kept, startedAt) ||
+              [...gone].some((file) => kept.includes(`(${file})`));
             const index =
               runsChanged || isStale
                 ? buildIndex(
@@ -1734,7 +1742,8 @@ const make = Effect.gen(function* () {
         orgId,
         Effect.gen(function* () {
           const snapshot = yield* load(orgId, false);
-          if (snapshot.index !== undefined) return snapshot.index;
+          if (snapshot.index !== undefined && !indexBuiltBefore(snapshot.index, startedAt))
+            return snapshot.index;
           return yield* rebuildIndex(orgId);
         }),
       ),

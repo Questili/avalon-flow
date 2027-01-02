@@ -180,7 +180,11 @@ function Step(props: {
             type="monochrome"
           />
         </View>
-        <Text accessibilityRole="header" textRole="body" className="font-t3-medium text-foreground">
+        <Text
+          accessibilityRole="header"
+          textRole="body"
+          className="min-w-0 shrink font-t3-medium text-foreground"
+        >
           {props.title}
         </Text>
       </View>

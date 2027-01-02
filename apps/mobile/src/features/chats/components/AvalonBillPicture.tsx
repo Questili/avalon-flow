@@ -13,6 +13,7 @@ import type { FilePreviewSource } from "../../../components/ui/FilePreviewModal"
 import { cn } from "../../../lib/cn";
 import { useAvalonPicture } from "../state/useAvalonPicture";
 import { AvalonPictureFailed } from "./AvalonPictureFailed";
+import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
 
 /**
  * A bill's file: a photo from the host's signed address, drawn small on a row or large enough to
@@ -28,6 +29,7 @@ export function AvalonBillPicture(props: {
   readonly disabled?: boolean;
   readonly onPreview: (source: FilePreviewSource) => void;
 }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const m = useMessages();
   const { file, picture, name, large, disabled } = props;
@@ -119,7 +121,7 @@ export function AvalonBillPicture(props: {
       {tile}
       <Text
         textRole="caption"
-        numberOfLines={1}
+        numberOfLines={avalonLines(1, grows)}
         ellipsizeMode="middle"
         className="pt-1 text-foreground-muted"
       >

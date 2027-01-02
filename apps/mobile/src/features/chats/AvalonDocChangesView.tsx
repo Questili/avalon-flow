@@ -15,6 +15,7 @@ import { EmptyState } from "../../components/ui/EmptyState";
 import { SelectableMarkdownText } from "../../native/SelectableMarkdownText";
 import { useMarkdownPreviewStyles } from "../files/FileMarkdownPreview";
 import { AvalonUnfold } from "./components/avalonRowMotion";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 // The review diff's own tints: they read on a light and on a dark screen alike.
 const ADDED = "rgba(16, 185, 129, 0.24)";
@@ -102,7 +103,7 @@ function Change(props: { readonly change: AvalonDocChange }) {
               style={{ backgroundColor: tint(item.mark) }}
               className="flex-row gap-2 rounded-sm"
             >
-              <Text textRole="body" className="w-6 text-right text-foreground-muted">
+              <Text textRole="body" className="min-w-6 text-right text-foreground-muted">
                 {change.ordered ? `${index + 1}.` : "•"}
               </Text>
               <Text textRole="body" selectable className="min-w-0 flex-1 text-foreground">
@@ -177,6 +178,7 @@ function Folded(props: {
   readonly markdown: string;
 }) {
   const [open, setOpen] = useState(false);
+  const grows = useAvalonTextGrows();
   return (
     <View className="gap-2">
       <Pressable
@@ -187,7 +189,11 @@ function Folded(props: {
         style={{ backgroundColor: tint(props.mark) }}
         className="min-h-11 flex-row items-center gap-3 rounded-lg px-3 py-2 active:opacity-60"
       >
-        <Text textRole="footnote" numberOfLines={2} className="min-w-0 flex-1 text-foreground">
+        <Text
+          textRole="footnote"
+          numberOfLines={avalonLines(2, grows)}
+          className="min-w-0 flex-1 text-foreground"
+        >
           {props.label}
         </Text>
         <Text textRole="footnote" className="text-foreground-muted">

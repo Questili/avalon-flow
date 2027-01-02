@@ -28,6 +28,7 @@ import * as EnvironmentSupervisor from "../../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../../rpc/protocol.ts";
 import type * as RpcSession from "../../rpc/session.ts";
 import { awaitAtomResult } from "../../state/runtime.ts";
+import { askAvalonAgain } from "../avalonAccess.ts";
 import { makeAvalonEngineLivePages } from "./live.ts";
 import { avalonOwnSaved, avalonOwnStarts } from "./own.ts";
 import { AVALON_ENGINE_SAMPLES } from "./samples.testkit.ts";
@@ -42,12 +43,15 @@ const connected: SupervisorConnectionState = {
   attempt: 1,
   generation: 1,
 };
+const offline: SupervisorConnectionState = { ...connected, network: "offline", phase: "offline" };
 
 const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
   const host = {
     seq: 10,
     reads: 0,
     shut: false,
+    /** It has the question and hasn't answered. */
+    slow: false,
     subscribed: [] as Array<AvalonEngineLiveSubscribeInput>,
   };
   const events = yield* Queue.unbounded<AvalonEngineLiveEvent>();
@@ -104,6 +108,7 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
       () =>
         Effect.suspend((): Effect.Effect<AvalonEnginePageView, string> => {
           host.reads += 1;
+          if (host.slow) return Effect.never;
           return host.shut
             ? Effect.fail("not open to them")
             : Effect.succeed({ ...AVALON_ENGINE_SAMPLES.taskBoard, seq: host.seq });
@@ -111,10 +116,44 @@ const makeLiveHost = Effect.fn("TestLiveHost.make")(function* () {
     ),
     push: (event: AvalonEngineLiveEvent) => Queue.offer(events, event),
     reconnect: SubscriptionRef.set(sessions, Option.some(session())),
+    /** The network goes, with everything already read still here. */
+    goOffline: SubscriptionRef.set(supervisor.state, offline),
   };
 });
 
 describe("Space live client (E4, E13, E14)", () => {
+  it.effect("asks the host again for what it holds, and keeps it until the host answers", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const { host, registry, pages, goOffline } = yield* makeLiveHost();
+        const ask = (space: string) =>
+          pages.page({ environmentId, input: { orgId, space, screen: "home", viewer: "dev" } });
+        const seq = (space: string) =>
+          AsyncResult.getOrElse(registry.get(ask(space)), () => null)?.seq;
+        // What the sidebar shows, and a page that broke on its answer: read, then shown by nobody.
+        yield* AtomRegistry.mount(registry, ask("projects"));
+        yield* awaitAtomResult(registry, ask("projects"));
+        yield* awaitAtomResult(registry, ask("tasks"));
+
+        host.seq = 11;
+        yield* askAvalonAgain(registry);
+        expect([seq("tasks"), seq("projects")]).toEqual([11, 11]);
+
+        host.slow = true;
+        yield* Effect.forkChild(askAvalonAgain(registry));
+        for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+        expect([seq("tasks"), seq("projects")]).toEqual([11, 11]);
+
+        yield* goOffline;
+        for (let i = 0; i < 6; i += 1) yield* Effect.yieldNow;
+        const { reads } = host;
+        yield* askAvalonAgain(registry);
+        expect(host.reads).toBe(reads);
+        expect([seq("tasks"), seq("projects")]).toEqual([11, 11]);
+      }),
+    ),
+  );
+
   it.effect(
     "subscribes to the exact page, coalesces a burst into one refetch, and resumes with opaque cursor",
     () =>

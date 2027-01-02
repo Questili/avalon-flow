@@ -1004,6 +1004,11 @@ describe("SpaceTriggers", () => {
         yield* TestClock.adjust(`${2 * DAY_MS} millis`);
         yield* triggers.tickOrg(orgId);
         assert.deepStrictEqual(yield* bellOf(rhea), ["Dolly · Equipment Loans · Was due 25 Dec"]);
+        // It is Zoya's to return, and Rhea's app is given the day all the same.
+        assert.deepInclude((yield* readBell(orgId, rhea)).items[0]!.due, {
+          by: "2026-12-25",
+          late: true,
+        });
 
         const { definition } = yield* store.company(orgId);
         const pub = yield* store.publish(orgId, {

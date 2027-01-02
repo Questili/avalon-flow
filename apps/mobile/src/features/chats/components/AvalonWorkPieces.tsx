@@ -38,6 +38,7 @@ import { retryAvalonAccess } from "../state/avalonClient";
 import { useAvalonHost, useAvalonHostAt } from "../state/useAvalonHost";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
 import { AvalonUnfold } from "./avalonRowMotion";
+import { useAvalonTextStacks } from "./avalonTextGrows";
 
 type Bar = React.ComponentProps<typeof AppBar>;
 
@@ -259,7 +260,7 @@ export function AvalonWorkFieldBox(props: {
       onPress={() => props.input.current?.focus()}
       className={cn("min-h-11 gap-2 px-4 py-3", props.className)}
     >
-      <View className="flex-row items-center justify-between gap-2">
+      <View className="flex-row flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <Text className="text-sm text-foreground-muted">{props.label}</Text>
         {props.beside}
       </View>
@@ -385,6 +386,7 @@ export function AvalonWorkStaleNotice(props: {
   /** When the rows shown were last read, said while offline. */
   readonly readAt?: number | null;
 }) {
+  const stacks = useAvalonTextStacks();
   const m = useMessages();
   const notice = avalonWorkStaleNotice(
     avalonHostLink(useAvalonHostAt(props.environmentId)),
@@ -396,9 +398,15 @@ export function AvalonWorkStaleNotice(props: {
     return (
       <View
         accessibilityLiveRegion="polite"
-        className="flex-row items-center gap-3 rounded-2xl border border-warning-border bg-warning px-3.5 py-3"
+        className={cn(
+          "gap-3 rounded-2xl border border-warning-border bg-warning px-3.5 py-3",
+          !stacks && "flex-row items-center",
+        )}
       >
-        <Text textRole="footnote" className="min-w-0 flex-1 font-t3-medium text-warning-foreground">
+        <Text
+          textRole="footnote"
+          className={cn("font-t3-medium text-warning-foreground", !stacks && "min-w-0 flex-1")}
+        >
           {notice.message}
         </Text>
         <Button tone="secondary" size="compact" label={m(AVALON_RETRY)} onPress={props.onRetry} />

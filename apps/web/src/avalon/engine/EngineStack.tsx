@@ -116,6 +116,7 @@ export function EngineShortList(props: {
 export function EngineStackSearch(props: {
   readonly host: EngineHost;
   readonly page: AvalonEnginePageView;
+  readonly context: AvalonLookContext;
   readonly name: string;
   readonly text: string;
   readonly openId: string | null;
@@ -163,6 +164,7 @@ export function EngineStackSearch(props: {
           more={found.more}
           kind=""
           space={null}
+          context={props.context}
           openId={props.openId}
           onOpen={(hit) => host.open({ id: hit.id, kind: hit.kind })}
         />

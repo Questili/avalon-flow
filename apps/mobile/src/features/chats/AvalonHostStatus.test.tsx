@@ -17,6 +17,7 @@ const { state, box, ownerPermission, agentsPermission } = vi.hoisted(() => ({
 }));
 
 vi.mock("react-native", () => ({
+  useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
   AccessibilityInfo: {},
   Platform: { OS: "ios", select: (choice: Record<string, unknown>) => choice.ios },
   StyleSheet: { hairlineWidth: 1 },

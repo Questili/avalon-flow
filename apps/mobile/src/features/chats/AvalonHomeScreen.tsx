@@ -44,6 +44,7 @@ import {
 } from "./components/AvalonAppBar";
 import { AvalonBrandMark } from "./components/AvalonBrandMark";
 import { AvalonDock, avalonDockClearance } from "./components/AvalonDock";
+import { AvalonScreenBoundary } from "./components/AvalonScreenBoundary";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { AvalonSkeletonStatus, AvalonWorkRowSkeletons } from "./components/AvalonSkeletons";
 import { AvalonTabContext, avalonTabFoot } from "./components/AvalonTab";
@@ -354,6 +355,8 @@ function AvalonHomeTabs(props: {
     });
   }
 
+  const tabTitle = (id: AvalonPhoneDockTab) =>
+    props.titles?.[id] ?? (id === "chats" ? gt`Chats` : id === "spaces" ? gt`Spaces` : gt`Files`);
   const renderTab = (id: AvalonPhoneDockTab) => {
     const body = avalonPhoneTabBody({
       tab: id,
@@ -390,7 +393,7 @@ function AvalonHomeTabs(props: {
     }
     if (body._tag === "finding") {
       return (
-        <AvalonWorkFrame title={props.titles?.[id] ?? (id === "spaces" ? gt`Spaces` : gt`Files`)}>
+        <AvalonWorkFrame title={tabTitle(id)}>
           <AvalonSkeletonStatus label={gt`Loading`}>
             <AvalonWorkRowSkeletons />
           </AvalonSkeletonStatus>
@@ -434,7 +437,11 @@ function AvalonHomeTabs(props: {
   const bodies = nextMounted.map((id) => (
     <AvalonLiveActive key={`${id}:${nextThemes.fresh[id] ?? 0}`} active={id === tab}>
       <Activity mode={id === tab ? "visible" : "hidden"}>
-        <View className="flex-1">{renderTab(id)}</View>
+        <View className="flex-1">
+          <AvalonScreenBoundary title={tabTitle(id)} place="tab">
+            {renderTab(id)}
+          </AvalonScreenBoundary>
+        </View>
       </Activity>
     </AvalonLiveActive>
   ));

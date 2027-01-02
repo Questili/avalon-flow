@@ -18,7 +18,7 @@ import { cn } from "../../../lib/cn";
 import { useVisibleSecondClock } from "../../threads/use-visible-second-clock";
 import { AvalonAvatar } from "./AvalonAvatar";
 import { AvalonOverlayList } from "./AvalonOverlayList";
-import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /**
  * What is working for this chat, over the composer: one line in plain "-ing" words with one timer,
@@ -37,6 +37,7 @@ export function AvalonWorkTrail(props: {
   const { trail } = props;
   const [open, setOpen] = useState(false);
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const [lead] = trail.steps;
   if (lead === undefined) return null;
   const more = trail.steps.length - 1;
@@ -63,17 +64,22 @@ export function AvalonWorkTrail(props: {
           tintColorClassName="accent-icon-muted"
           type="monochrome"
         />
-        <Text
-          textRole="footnote"
-          numberOfLines={avalonLines(1, grows)}
-          className={cn("min-w-0 flex-1", lead.held ? "text-foreground-muted" : "text-foreground")}
-        >
-          {lead.text}
-          {more > 0 ? <Text className="text-foreground-muted">{` +${more}`}</Text> : null}
-        </Text>
-        {trail.startedAt === null ? null : (
-          <AvalonTrailTimer startedAt={trail.startedAt} environmentId={props.environmentId} />
-        )}
+        <View className={cn("min-w-0 flex-1", !stacks && "flex-row items-center gap-2")}>
+          <Text
+            textRole="footnote"
+            numberOfLines={avalonLines(1, grows)}
+            className={cn(
+              !stacks && "min-w-0 flex-1",
+              lead.held ? "text-foreground-muted" : "text-foreground",
+            )}
+          >
+            {lead.text}
+            {more > 0 ? <Text className="text-foreground-muted">{` +${more}`}</Text> : null}
+          </Text>
+          {trail.startedAt === null ? null : (
+            <AvalonTrailTimer startedAt={trail.startedAt} environmentId={props.environmentId} />
+          )}
+        </View>
       </Pressable>
       {open ? (
         <View className="border-t border-separator">

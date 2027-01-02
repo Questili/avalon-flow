@@ -7,6 +7,9 @@ import {
   type AvalonGuideActionTarget,
   type AvalonGuideTopicId,
 } from "@t3tools/client-runtime/avalon/avalonGuides";
+import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPresentation";
+import { useAvalonAskOnceMade } from "@t3tools/client-runtime/avalon/react/avalonFirstAgentHooks";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
@@ -17,8 +20,12 @@ import { useState } from "react";
 import { Button } from "../../components/ui/button";
 import { toastManager } from "../../components/ui/toast";
 import { cn } from "../../lib/utils";
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { useEnvironmentScope } from "../../state/session";
 import { isChatOnlySession } from "../avalonChatOnlySession";
 import { avalonClient } from "../avalonClient";
+import { useAvalonFirstAgent } from "../AvalonFirstAgent";
+import { avalonAiAccountsAtom } from "../avalonNavSpaces";
 import { avalonSettingsFindIn, openAvalonSettings } from "../avalonSettingsAddress";
 import { useAvalonOpenAgentChat } from "../useAvalonOpenChat";
 import { useAvalonOwnerLevel } from "../useAvalonOwnerLevel";
@@ -34,6 +41,10 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
   const openAgentChat = useAvalonOpenAgentChat();
   const ownerLevel = useAvalonOwnerLevel(props.environmentId);
   const computer = !isChatOnlySession();
+  // Made here too: someone who connected an AI account from Help may not go by Home.
+  const first = useAvalonFirstAgent(props, true);
+  const needsAi = first?._tag === "account";
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
 
   const initialFind = useLocation({
     select: (location) => avalonSettingsFindIn(location.searchStr),
@@ -84,14 +95,31 @@ export function AvalonGuidesPage(props: AvalonSettingsTarget) {
     }
   };
 
+  const askOnceMade = useAvalonAskOnceMade(
+    chiefAgentId,
+    first,
+    (agentId, words) =>
+      void openAgentChat(props.environmentId, props.orgId, agentId, words).then((problem) => {
+        if (problem !== null) toastManager.add({ type: "error", title: problem });
+      }),
+    (problem) => toastManager.add({ type: "error", title: problem }),
+  );
   const askChief = (prompt: string) => {
-    if (chiefAgentId === null) {
-      toastManager.add({ type: "info", title: m(AVALON_GUIDE_COPY.chiefUnavailable) });
+    if (chiefAgentId === null && (first === null || needsAi)) {
+      // The sheet says why, and goes back to this page.
+      if (needsAi && canSignIn)
+        appAtomRegistry.set(avalonAiAccountsAtom, {
+          environmentId: props.environmentId,
+          orgId: props.orgId,
+        });
+      else
+        toastManager.add({
+          type: "info",
+          title: m(needsAi ? avalonLeadNoModel(false).detail : AVALON_GUIDE_COPY.chiefUnavailable),
+        });
       return;
     }
-    void openAgentChat(props.environmentId, props.orgId, chiefAgentId, prompt).then((problem) => {
-      if (problem !== null) toastManager.add({ type: "error", title: problem });
-    });
+    askOnceMade(prompt);
   };
 
   return (

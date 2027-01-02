@@ -34,6 +34,7 @@ import {
 import { avalonHaptics } from "../avalonHaptics";
 import { AvalonPlainSheet } from "./AvalonPlainSheet";
 import { useUnadjustedBottomInset } from "../../../components/ui/useBarInset";
+import { useAvalonTextGrows } from "./avalonTextGrows";
 
 const PER_ROW = 6;
 // Six across: 52 pt where there is room, and at 320 pt still 44 with a gap between.
@@ -112,6 +113,7 @@ export function AvalonMessageSheet(props: {
   readonly onDelete?: (() => void) | null;
   readonly onClose: () => void;
 }) {
+  const grows = useAvalonTextGrows();
   const bottomInset = useUnadjustedBottomInset();
   const gt = useGT();
   const [selecting, setSelecting] = useState(false);
@@ -148,7 +150,7 @@ export function AvalonMessageSheet(props: {
         ) : null}
         <Text
           textRole="footnote"
-          numberOfLines={2}
+          numberOfLines={grows ? 4 : 2}
           className="min-w-0 flex-1 text-foreground-muted"
           accessibilityLabel={excerpt === "" ? undefined : gt`Message: ${{ excerpt }}`}
         >

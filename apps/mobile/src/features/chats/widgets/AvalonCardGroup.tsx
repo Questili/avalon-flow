@@ -29,6 +29,11 @@ import { AVALON_ONLY } from "../../../lib/avalonOnly";
 import { useOpenWorkspaceDetail } from "../../layout/useOpenWorkspaceDetail";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { useAvalonModelName } from "../state/useAvalonModelName";
+import {
+  avalonLines,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "../components/avalonTextGrows";
 
 const TONE_CLASSES: Record<AvalonTaskTone, string> = {
   active: "text-foreground",
@@ -148,6 +153,8 @@ const AvalonTaskRow = memo(function AvalonTaskRow(props: {
   const catalog = useAtomValue(environmentCatalog.catalogValueAtom);
   const modelName = useAvalonModelName(props.environmentId);
   const openDetail = useOpenWorkspaceDetail();
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const view = avalonCardView(
     props.widget,
     props.environmentId,
@@ -184,8 +191,11 @@ const AvalonTaskRow = memo(function AvalonTaskRow(props: {
         {...(props.onLongPress === undefined ? {} : { onLongPress: props.onLongPress })}
         className={cn("gap-1", open !== null && "active:opacity-80")}
       >
-        <View className="flex-row items-baseline gap-3">
-          <Text className="flex-1 text-foreground" numberOfLines={2}>
+        <View className={stacks ? "gap-0.5" : "flex-row items-baseline gap-3"}>
+          <Text
+            className={cn("text-foreground", !stacks && "flex-1")}
+            numberOfLines={avalonLines(2, grows)}
+          >
             {task.title}
           </Text>
           <Text textRole="footnote" className={cn("font-t3-medium", TONE_CLASSES[task.tone])}>
@@ -198,7 +208,7 @@ const AvalonTaskRow = memo(function AvalonTaskRow(props: {
               key={line.role}
               textRole="footnote"
               // What went wrong and when to try again is read whole; other details stay short.
-              numberOfLines={task.tone === "attention" ? undefined : 2}
+              numberOfLines={task.tone === "attention" ? undefined : avalonLines(2, grows)}
               className="text-foreground-secondary"
             >
               {line.text}
@@ -207,7 +217,7 @@ const AvalonTaskRow = memo(function AvalonTaskRow(props: {
             <Text
               key={line.role}
               textRole="caption"
-              numberOfLines={4}
+              numberOfLines={avalonLines(4, grows)}
               className="text-foreground-muted"
             >
               {line.text}
@@ -232,7 +242,11 @@ const AvalonTaskRow = memo(function AvalonTaskRow(props: {
               />
             ))}
             {task.model === null ? null : (
-              <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+              <Text
+                textRole="caption"
+                numberOfLines={avalonLines(1, grows)}
+                className="text-foreground-muted"
+              >
                 {task.model}
               </Text>
             )}

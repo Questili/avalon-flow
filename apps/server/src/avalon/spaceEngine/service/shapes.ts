@@ -34,6 +34,7 @@ import { restsOn } from "../world.ts";
 import { owedOption } from "./ownPaid.ts";
 import { mayPay, payingOf } from "./paying.ts";
 import type { Rights } from "./rights.ts";
+import { headedBy } from "./headedBy.ts";
 import { standInOf } from "./titleFields.ts";
 import type { CompanyDetailName, CompanyDetails } from "../companyDetails.ts";
 import { kindWords, labelOf, optionLabel, partLabel } from "./words.ts";
@@ -1471,6 +1472,21 @@ const lateBy = (kind: CKind, { late, node }: CKind["values"][string]): string | 
  * What decides how a kind is drawn. A fact resting on something this person can't see is left out.
  * With one record's `answer`, its days are those of what it waits for now.
  */
+/** The days of its own a formula stands on, however many values lie between. */
+const ownDays = (c: C, kind: CKind, node: Node) =>
+  allReads(c, node, kind.name)
+    .filter((read) => read.steps.length === 0 && typeIn(kind, read.name)?.t === "date")
+    .map((read) => read.name);
+
+/** What marks it late without standing on the day it is due: "Service overdue" beside a sign-off. */
+const lateApartOf = (c: C, kind: CKind, due: string): ReadonlyArray<string> => {
+  const worked = kind.values[due];
+  const days = new Set([due, ...(worked === undefined ? [] : ownDays(c, kind, worked.node))]);
+  return Object.values(kind.values).flatMap(({ late, name, node }) =>
+    late === undefined || ownDays(c, kind, node).some((day) => days.has(day)) ? [] : [name],
+  );
+};
+
 /** What a late one is called, where one word says so whatever made it late. */
 const lateWord = (kind: CKind, reads: (name: string) => boolean): string | undefined => {
   const mark = Object.values(kind.values).find(
@@ -1505,6 +1521,7 @@ export const factsOf = (
     ),
     ...Object.values(kind.values).map((value) => lateBy(kind, value)),
   ].find((name) => name !== undefined && reads(name));
+  const apart = due === undefined ? [] : lateApartOf(c, kind, due).filter(reads);
   const late = lateWord(kind, reads);
   // Only a record's own page can say which of its waits is on.
   const who =
@@ -1513,20 +1530,24 @@ export const factsOf = (
       .filter((wait) => wait.while === undefined || answer(wait.while) === true)
       .map((wait) => keeperOf(wait.who))
       .find((name) => name !== undefined && reads(name));
+  const headed = headedBy(c, kind);
   return {
     ...(kind.d.posted ? { posted: true } : {}),
     ...(tick !== undefined && isMove && reads("stage") ? { tick } : {}),
     ...(tick !== undefined && !isMove && reads(tick) ? { check: tick } : {}),
     ...(level && reads(level.left) && reads(level.of) ? { level } : {}),
     ...(due === undefined ? {} : { due }),
-    ...(who === undefined ? {} : { who }),
+    ...(who === undefined ? {} : { who, whoSays: partLabel(kind, who) }),
     ...(late === undefined ? {} : { late }),
+    ...(apart.length === 0 ? {} : { lateApart: apart }),
+    ...(headed && reads(headed.number) && reads(headed.for) ? { headed } : {}),
   };
 };
 export const factCells = (facts: AvalonEngineFacts) => [
   ...(facts.level ? [facts.level.left, facts.level.of] : []),
   ...(facts.due === undefined ? [] : [facts.due]),
   ...(facts.who === undefined ? [] : [facts.who]),
+  ...(facts.headed ? [facts.headed.number, facts.headed.for] : []),
 ];
 
 /**
@@ -1603,4 +1624,24 @@ export const standing = (
           return typeof due === "string" && due < now.slice(0, due.length);
         })));
   return { done, ...(late ? { late } : {}) };
+};
+/** The day a late record was due, where that is what makes it late: what its days are counted from. */
+export const lateSince = (c: C, row: RawRow, me: string, now: string): string | undefined => {
+  const kind = c.kinds[row.kind]!;
+  const answer = answering(c, row, me, now);
+  for (const wait of kind.waits) {
+    if (wait.until === undefined) continue;
+    if (wait.while !== undefined && answer(wait.while) !== true) continue;
+    const due = answer(wait.until);
+    if (typeof due !== "string" || due >= now.slice(0, due.length)) continue;
+    const apart = new Set(lateApartOf(c, kind, nameOf(wait.until) ?? ""));
+    const marks = Object.values(kind.values).filter(
+      (value) =>
+        value.late !== undefined &&
+        row.cells[value.name] !== undefined &&
+        saysLate(value.late, row.cells[value.name]!),
+    );
+    return marks.length > 0 && marks.every((value) => apart.has(value.name)) ? undefined : due;
+  }
+  return undefined;
 };

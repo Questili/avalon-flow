@@ -188,6 +188,7 @@ const {
   chat: _chat,
   source_event: _sourceEvent,
   quote: _quote,
+  asker_wrote: _askerWrote,
   sensitive: _sensitive,
   shared_by: _sharedBy,
   shared_from: _sharedFrom,
@@ -218,6 +219,7 @@ const WriteItem = Schema.Struct({
 const legacyServerFields = [
   "source_event",
   "quote",
+  "asker_wrote",
   "shared_by",
   "shared_from",
   "for_chat",
@@ -1651,7 +1653,7 @@ const make = Effect.gen(function* () {
     const survives =
       prior !== undefined &&
       stampedTextSurvives(
-        [prior.head.title, prior.body],
+        [prior.head.title, prior.body, prior.head.asker_wrote ?? ""],
         [written.frontMatter.title, written.body],
       );
     const readByAgent =

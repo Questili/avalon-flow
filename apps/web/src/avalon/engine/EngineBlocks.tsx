@@ -11,6 +11,7 @@ import {
 } from "@t3tools/client-runtime/avalon/engine/act";
 import { AVALON_ENGINE_NOTES_COPY } from "@t3tools/client-runtime/avalon/engine/notes";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
+import { avalonRowName } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import { avalonPrintLabel } from "@t3tools/client-runtime/avalon/engine/prints";
 import type {
   AvalonEngineCard,
@@ -43,7 +44,7 @@ export function EngineStands(props: {
   readonly head: NonNullable<AvalonPageLook["head"]>;
   readonly stages: ReadonlyArray<{ readonly id: string; readonly label: string }>;
 }) {
-  const { holder, late, lead } = props.head;
+  const { holder, late, lead, number } = props.head;
   const tone =
     lead._tag === "stage"
       ? choiceTone(
@@ -57,7 +58,7 @@ export function EngineStands(props: {
           props.stages[lead.step - 1]?.id,
         )
       : null;
-  if (lead._tag === "none" && late === null && holder === null) return null;
+  if (lead._tag === "none" && late === null && holder === null && number === null) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       {lead._tag !== "stage" ? null : lead.tone === "late" ? (
@@ -73,6 +74,14 @@ export function EngineStands(props: {
       <Level row={{ lead }} />
       {late === null ? null : (
         <span className={`text-sm font-medium ${AVALON_TASK_LEAD_TONE.late}`}>{late}</span>
+      )}
+      {number === null ? null : (
+        <span
+          dir="auto"
+          className="min-w-0 text-sm text-muted-foreground tabular-nums wrap-anywhere"
+        >
+          {number}
+        </span>
       )}
       {holder === null ? null : (
         <span dir="auto" className="min-w-0 text-sm text-muted-foreground wrap-anywhere">
@@ -120,7 +129,7 @@ export function engineRowTick(row: AvalonRowLook, acts: EngineActs) {
       <AvalonTaskTick
         state={lead.on ? "done" : "open"}
         tick={!may ? null : was ? "reopen" : "done"}
-        title={row.title || row.row.title}
+        title={avalonRowName(row)}
         label={lead.run?.label}
         saving={ahead !== null || acts.busy === row.id}
         onTick={() => lead.run !== null && void acts.run(lead.run, row.row)}

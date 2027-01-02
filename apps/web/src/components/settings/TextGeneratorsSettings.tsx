@@ -28,6 +28,7 @@ import { PlusIcon, ServerIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 
+import { useAvalonKeyAddress } from "../../avalon/useAvalonKeyAddress";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useServerConfigs } from "../../state/entities";
@@ -255,6 +256,10 @@ function TextGeneratorWizard({
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState<string | null>(null);
   const [modelCount, setModelCount] = useState(0);
+  const keyAddress = useAvalonKeyAddress(existing?.baseUrl ?? "", (why) => {
+    setKeyDraft("");
+    setCheckError(why);
+  });
   // Fixed once saved, so editing the form again after Back updates the same generator.
   const [savedId, setSavedId] = useState<ProviderInstanceId | null>(
     editing === "new" ? null : editing.id,
@@ -295,6 +300,7 @@ function TextGeneratorWizard({
 
   const connect = async () => {
     setAttempted(true);
+    if (!keyAddress.left(baseUrl, keyDraft !== "", true)) return;
     if (Option.isNone(config) || keyProblem !== null || checking || removed) return;
     const id = savedId ?? newId(preset);
     setChecking(true);
@@ -387,6 +393,9 @@ function TextGeneratorWizard({
                                 : "flex flex-col items-center gap-2 rounded-lg border bg-background px-2 py-3 text-sm text-muted-foreground outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-dashed forced-colors:focus-visible:-outline-offset-2"
                             }
                             onClick={() => {
+                              if (selected) return;
+                              keyAddress.reset();
+                              setKeyDraft("");
                               setPreset(candidate);
                               setBaseUrl(candidate.baseUrl);
                               setCheckError(null);
@@ -426,6 +435,7 @@ function TextGeneratorWizard({
                         setBaseUrl(event.target.value);
                         setCheckError(null);
                       }}
+                      onBlur={() => keyAddress.left(baseUrl, keyDraft !== "")}
                       spellCheck={false}
                       autoFocus={existing === null && preset.id === "custom"}
                     />

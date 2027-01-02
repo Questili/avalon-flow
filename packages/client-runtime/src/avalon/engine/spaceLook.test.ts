@@ -1,5 +1,6 @@
 import {
   AVALON_READ_STOPPED,
+  type AvalonEngineColumn,
   type AvalonEngineFigure,
   type AvalonEngineListBlock,
   type AvalonEnginePageView,
@@ -14,6 +15,7 @@ import {
   avalonGlance,
   avalonUnused,
   avalonListLook,
+  avalonRowName,
   avalonTabRow,
   spaceLook,
   type AvalonListLook,
@@ -300,12 +302,92 @@ describe("spaceLook", () => {
     });
     const [late, , , draft] = listsOf("invoiceList")[0]!.rows;
     expect(late!.second.map((one) => [one.text, one.tone])).toEqual([
-      ["15 Dec", "late"],
+      ["due 15 Dec", "late"],
       ["Nila Foods", "plain"],
       ["Overdue", "plain"],
     ]);
     // A draft owes nothing yet; a full bar would read as paid.
     expect(draft!.lead).toEqual({ _tag: "none" });
+  });
+
+  it("heads a numbered record by whom it is for, and keeps its number beside that", () => {
+    const { invoiceList, invoiceRecord } = AVALON_ENGINE_SAMPLES;
+    const headed = { number: "number", for: "client" };
+    const [list] = invoiceList.blocks.filter((one) => one._tag === "list");
+    const draw = (
+      rows: AvalonEngineListBlock["rows"],
+      options: Parameters<typeof avalonListLook>[2] = {},
+    ) => avalonListLook({ ...list!, rows, facts: { ...list!.facts, headed } }, context, options);
+    const [late] = list!.rows;
+    const shut = {
+      ...late!,
+      id: "invoices:99",
+      cells: {
+        ...late!.cells,
+        client: { _tag: "links" as const, to: [{ id: null, title: "Private" }] },
+      },
+    };
+    const look = draw([...list!.rows, shut]);
+    expect(look.titleColumn?.name).toBe("client");
+    expect(look.columns.map((one) => one.name)).toContain("number");
+    expect(look.rows[0]).toMatchObject({
+      title: "Nila Foods",
+      spoken: expect.stringContaining(late!.title),
+    });
+    // Right after its day: a long line is cut from the end, and two bills of one client differ by it.
+    expect(look.rows[0]!.second.map((one) => one.text)).toEqual([
+      "due 15 Dec",
+      late!.title,
+      "Overdue",
+    ]);
+    expect(look.rows.map(avalonRowName)).toContain(`Nila Foods, ${late!.title}`);
+    // A draft has no number yet, and keeps the words it went by.
+    const draft = {
+      ...late!,
+      id: "invoices:98",
+      title: "Nila Foods · First half",
+      cells: { ...late!.cells, number: null },
+    };
+    const drafted = draw([...list!.rows, draft]).rows.at(-1)!;
+    expect([drafted.title, drafted.number]).toEqual(["Nila Foods · First half", null]);
+    // Whom it is for may be closed to this reader, or not be said.
+    expect(look.rows.at(-1)!.title).toBe(late!.title);
+    expect(look.rows.at(-1)!.second.map((one) => one.text)).not.toContain(late!.title);
+
+    // Under the client's own name, or on their page, the number is what tells them apart.
+    const client = late!.cells.client as { readonly to: ReadonlyArray<{ readonly id: string }> };
+    const theirs = { ...late!, id: client.to[0]!.id, title: "Nila Foods" };
+    expect(draw([late!], { about: theirs }).rows[0]!.title).toBe(late!.title);
+    expect(draw(list!.rows, { group: "client" }).rows[0]!.title).toBe(late!.title);
+
+    const about = invoiceRecord.about!;
+    const page = (to: string | null) =>
+      spaceLook(
+        {
+          ...invoiceRecord,
+          about: {
+            ...about,
+            facts: { ...about.facts, headed },
+            row: {
+              ...about.row,
+              cells: {
+                ...about.row.cells,
+                number: invoiceRecord.screen.title,
+                client: { _tag: "links", to: [{ id: to, title: "Nila Foods" }] },
+              },
+            },
+          },
+        },
+        context,
+      );
+    expect(page("clients:41")).toMatchObject({
+      title: "Nila Foods",
+      head: { number: invoiceRecord.screen.title, late: "7 days late" },
+    });
+    expect(page(null)).toMatchObject({
+      title: invoiceRecord.screen.title,
+      head: { number: null },
+    });
   });
 
   it("urges the step on, wherever the page lists the way out and the step back", () => {
@@ -555,7 +637,7 @@ describe("spaceLook", () => {
     expect(panel?.lead?.spoken).toContain("Invoices");
   });
 
-  it("takes the definition's own word for late, and never says it beside another", () => {
+  it("says how many days in place of the definition's own word for late, and only where that says so", () => {
     const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const marked = {
       ...list!,
@@ -567,9 +649,65 @@ describe("spaceLook", () => {
     };
     const look = avalonListLook(marked, context);
     expect(look.rows.map((row) => row.tone)).toEqual(["late", "plain"]);
-    expect(look.rows.map((row) => row.late)).toEqual(["Overdue", null]);
-    expect(look.rows.map((row) => row.spoken).join()).not.toContain("Late");
+    expect(look.rows.map((row) => row.late)).toEqual(["7 days late", null]);
+    expect(look.rows[0]!.spoken).not.toContain("Overdue");
+    expect(look.rows[1]!.spoken).not.toMatch(/late/i);
     expect(look.rows[0]!.cells.find((one) => one.name === "status")?.tone).toBe("late");
+  });
+
+  it("counts no days for a word about another day, and calls only a due day due", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const drawn = (facts: object, dueLabel: string, late: Partial<AvalonEngineColumn> = {}) => {
+      const [row] = avalonListLook(
+        {
+          ...list!,
+          facts: { ...list!.facts, ...facts },
+          columns: list!.columns.map((one) =>
+            one.name === "due"
+              ? { ...one, label: dueLabel }
+              : one.name === "status"
+                ? { ...one, ...late }
+                : one,
+          ),
+          rows: [{ ...list!.rows[0]!, late: true }],
+        },
+        context,
+      ).rows;
+      return [row!.late, row!.second.find((one) => one.name === "due")?.text];
+    };
+    const status = { late: ["overdue"] };
+    expect(drawn({}, "Due on", status)).toEqual(["7 days late", "due 15 Dec"]);
+    expect(drawn({}, "Valid until", status)).toEqual(["7 days late", "Valid until 15 Dec"]);
+    // An overdue service, beside a sign-off that is late too.
+    const apart = { lateApart: ["status"] };
+    expect(drawn(apart, "Sign-off", status)).toEqual(["Overdue", "Sign-off 15 Dec"]);
+    // A list that doesn't show which of them it is can't count either.
+    expect(drawn({ ...apart, late: "Service overdue" }, "Sign-off")[0]).toBe("Service overdue");
+  });
+
+  it("says who answers for a record, or who has it", () => {
+    const page = AVALON_ENGINE_SAMPLES.invoiceRecord;
+    const holder = (whoSays: string, id: string) =>
+      spaceLook(
+        {
+          ...page,
+          about: {
+            ...page.about!,
+            facts: { ...page.about!.facts, who: "keeper", whoSays },
+            row: {
+              ...page.about!.row,
+              cells: {
+                ...page.about!.row.cells,
+                keeper: { _tag: "people", who: [{ id, name: "Zoya" }] },
+              },
+            },
+          },
+        },
+        { ...context, me: "rhea" },
+      ).head?.holder;
+    expect(holder("Looked after by", "rhea")).toBe("You look after this");
+    expect(holder("Assigned to", "zoya")).toBe("Zoya looks after this");
+    expect(holder("Lent to", "zoya")).toBe("Zoya has it");
   });
 
   it("says late on a record's page only when its list would", () => {
@@ -802,7 +940,7 @@ describe("spaceLook", () => {
     expect(head("no")?.key).toEqual([]);
   });
 
-  it("says a late record is late twice at most, and in the words its kind has for it", () => {
+  it("says how late a record is once, beside its day, and keeps a word that says something else", () => {
     const page: AvalonEnginePageView = AVALON_ENGINE_SAMPLES.invoiceRecord;
     const { row, facts: _, ...about } = page.about!;
     const status = {
@@ -846,11 +984,11 @@ describe("spaceLook", () => {
       ).head;
     const both = head(["status", "due"]);
     expect([both?.text, both?.key.map((one) => [one.name, one.tone]), both?.late]).toEqual([
-      "Overdue",
+      "7 days late",
       [["due", "late"]],
       null,
     ]);
-    expect(head(["status"], false)).toMatchObject({ text: "Overdue", late: "7 days late" });
+    expect(head(["status"], false)).toMatchObject({ text: "7 days late", late: null });
     const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
     const late = { ...list!.rows[0]!, late: true, done: false };
     const columns = list!.columns.filter(({ name }) => name === "due");
@@ -858,7 +996,57 @@ describe("spaceLook", () => {
       { ...list!, columns, rows: [late], count: 1, facts: { due: "due", late: "Overdue" } },
       context,
     );
-    expect(look.rows[0]!.late).toBe("Overdue");
+    expect(look.rows[0]!.late).toBe("7 days late");
+    const stuck = (over: Partial<typeof late>) =>
+      avalonListLook(
+        {
+          ...list!,
+          columns: [
+            ...columns,
+            {
+              ...status,
+              type: { _tag: "choice" as const, of: [{ id: "overdue", label: "Nothing paid in" }] },
+            },
+          ],
+          rows: [{ ...late, ...over, cells: { ...late.cells, status: "overdue" } }],
+          count: 1,
+          facts: { due: "due" },
+        },
+        context,
+      ).rows[0]!;
+    expect(stuck({}).late).toBe("Nothing paid in · 7 days late");
+    expect(stuck({}).second.map((one) => one.text)).toEqual(["due 15 Dec"]);
+    // Late by something other than its day.
+    expect(stuck({ late: false }).late).toBe("Nothing paid in");
+  });
+
+  it("never calls the day a late one is due by another day's name", () => {
+    const [list] = AVALON_ENGINE_SAMPLES.invoiceList.blocks.filter((one) => one._tag === "list");
+    const [row] = list!.rows;
+    const due = list!.columns.find(({ name }) => name === "due")!;
+    const issued = { ...due, name: "issued", label: "Issued" };
+    // Issued and due on the same day, and late by a day worked out from the one it is due.
+    const said = (columns: ReadonlyArray<typeof due>, by = "due_on") =>
+      avalonListLook(
+        {
+          ...list!,
+          columns,
+          rows: [
+            {
+              ...row!,
+              late: true,
+              done: false,
+              cells: { ...row!.cells, issued: row!.cells.due!, due_on: row!.cells.due! },
+            },
+          ],
+          count: 1,
+          facts: { due: by },
+        },
+        context,
+      ).rows[0]!.second.map((one) => one.text);
+    expect(said([issued, due])[0]).toBe("due 15 Dec");
+    expect(said([issued, due], "due")).toContain("due 15 Dec");
+    expect(said([issued])[0]).toBe("15 Dec");
   });
 
   it("leaves out a badge that only repeats what the page is headed", () => {

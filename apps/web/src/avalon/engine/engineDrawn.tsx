@@ -6,7 +6,7 @@ import type {
   AvalonListView,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonCheckColumn, avalonRowName } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import type { AvalonEngineCell, AvalonEngineColumn } from "@t3tools/contracts/avalonEngine";
 import type {
   AvalonSpaceField,
@@ -216,10 +216,18 @@ export function engineDrawn(input: {
       names.push(name);
   };
   if (shape === "table") for (const column of look.columns) add(column.name);
-  else for (const row of look.rows) for (const cell of cellsOf(row)) add(cell.name);
+  else {
+    // The order is the first row's: one with a number leads, so a draft above it never puts that last.
+    const numbered = look.rows.find((row) => row.number !== null);
+    for (const row of [...(numbered ? [numbered] : []), ...look.rows])
+      for (const cell of cellsOf(row)) add(cell.name);
+  }
   const stage = look.rows.find((row) => row.lead._tag === "stage");
   const stageColumn = stage && look.block.columns.find((one) => one.name === "stage");
   if (stageColumn !== undefined && shape === "rows") add(stageColumn.name);
+  // With nobody to head it a numbered record goes by its number, which its own column needn't repeat.
+  const { headed } = look.block.facts ?? {};
+  const numbers = look.titleColumn?.name === headed?.for ? headed?.number : undefined;
   const drawnRow = (row: AvalonRowLook): AvalonSpaceRow => {
     const cells = cellsOf(row);
     const values: Record<string, AvalonSpaceValue> = { title: row.title };
@@ -228,7 +236,8 @@ export function engineDrawn(input: {
       values[stageColumn.name] = at === stageColumn.quiet ? "" : at;
     }
     for (const cell of cells)
-      if (cell.name !== "title") values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
+      if (cell.name !== "title" && !(cell.name === numbers && cell.text === row.title))
+        values[cell.name] = drawnValue(cell, row.row.cells[cell.name]);
     // A row that ends with no amount says nothing there, not a dash.
     // One whose amount is in another column ends with that one, in the same place.
     if (total !== undefined && shape !== "table") {
@@ -347,7 +356,7 @@ export function engineDrawn(input: {
             <AvalonTaskTick
               state={on ? "done" : "open"}
               tick={mayTick ? (on ? "reopen" : "done") : null}
-              title={lookRow.title || lookRow.row.title}
+              title={avalonRowName(lookRow)}
               saving={tick?.saving(lookRow) === true}
               onTick={() => tick?.toggle(lookRow, tickCol, !on)}
             />
@@ -359,6 +368,7 @@ export function engineDrawn(input: {
       ...(input.slots.lane === undefined ? {} : { lane: input.slots.lane }),
       ...(input.slots.choosing === undefined ? {} : { choosing: input.slots.choosing }),
       said: (row) => loud(lookOf(row)),
+      number: (row) => lookOf(row).number,
       quiet: (row) =>
         lookOf(row).tone === "done" || (tickCol !== undefined && isTicked(lookOf(row), tickCol)),
       before: (row) => <Before row={lookOf(row)} calendar={calendar} />,

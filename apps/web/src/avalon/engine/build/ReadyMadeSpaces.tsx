@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
+import { AVALON_CONNECT_AI } from "@t3tools/client-runtime/avalon/avalonIntro";
 import { AVALON_ENGINE_PAGE_COPY } from "@t3tools/client-runtime/avalon/engine/pageCopy";
 import { useOpenPublished } from "../engineSettingsDraft";
 import {
@@ -268,11 +269,15 @@ function OwnSpace(props: { readonly target: AvalonWorkTarget; readonly onDone: (
       />
       {stuck ? (
         <p className="text-xs text-muted-foreground">{m(avalonLeadNoModel(false).detail)}</p>
-      ) : ask.problem === null ? null : (
+      ) : ask.problem !== null ? (
         <Alert variant="error">
           <AlertDescription>{ask.problem}</AlertDescription>
         </Alert>
-      )}
+      ) : ask.waiting && offered.length === 0 && !checking ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {m(AVALON_CONNECT_AI.waits)}
+        </p>
+      ) : null}
       <Button
         type="submit"
         size="sm"

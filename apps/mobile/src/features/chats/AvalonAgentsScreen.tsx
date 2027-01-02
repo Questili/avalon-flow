@@ -51,6 +51,7 @@ import { ListRow } from "../../components/ui/ListRow";
 import { ListSection } from "../../components/ui/ListSection";
 import { Menu } from "./components/AvalonMenu";
 import { ScreenContent } from "../../components/ui/ScreenContent";
+import { AvalonNeedsAiLine } from "./components/AvalonIntro";
 import { AvalonScrollView } from "./components/AvalonScrollView";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { SettingsRow } from "../settings/components/SettingsRow";
@@ -160,6 +161,7 @@ function AvalonAgentsBody(props: {
     : undefined;
   return (
     <AvalonAgentsFrame onAdd={add}>
+      <AvalonNeedsAiLine target={{ environmentId, orgId }} />
       {canAdd ? <AvalonTalkToRows environmentId={environmentId} orgId={orgId} /> : null}
       {agents === null ? (
         AsyncResult.isFailure(result) ? (

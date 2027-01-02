@@ -1,8 +1,8 @@
 # Avalon Flow: the end goal
 
-Set by the owner on 10 Nov 2026; Spaces added by the owner on 22 Dec 2026. Read this before planning, appraising, or cutting scope. It overrides any summary, plan, or review that reads Avalon Flow as only a single-owner assistant. Any change to it needs the owner's sign-off.
+Set by the owner on 10 Nov 2026; Spaces added by the owner on 22 Dec 2026; first line and the line on approvals changed by the owner on 1 Jan 2027. Read this before planning, appraising, or cutting scope. It overrides any summary, plan, or review that reads Avalon Flow as only a single-owner assistant. Any change to it needs the owner's sign-off.
 
-**Run an entire company from the phone.** Avalon Flow is a messaging app, like WhatsApp, where the people and AI agents of a company work together. Think Grok bot plus T3 Code, but for every function of the company, not just coding.
+**An operating system for any group of people and agents, which adapts to how that group lives and works.** Avalon Flow is a messaging app, like WhatsApp, where the people and AI agents of a company work together. Think Grok bot plus T3 Code, but for every function of the company, not just coding.
 
 - **A chief of staff for the owner.** A personal lead the owner talks to one-on-one belongs in the app: it remembers, sets reminders, and follows up. It is one part of Avalon Flow, not the whole of it.
 - **Many leads, in many domains.** Engineering is the first, with Tech lead. Growth strategy, marketing, social media, billing, finance, and any other domain the owner creates each get their own lead.
@@ -18,7 +18,7 @@ Set by the owner on 10 Nov 2026; Spaces added by the owner on 22 Dec 2026. Read 
 - **A Space is made for one company.** Someone says what they need to keep track of. An agent builds the Space with them: its records, rules, figures and screens. They try it, accept it, and keep changing it by asking. It works the same on phone, desktop and web.
 - **Spaces rest on three things:** governance for the whole app, building blocks for screens and functions, and agents that put those blocks together with tools. Governance is the strongest of the three. A Space is checked before anyone relies on it, by running the same code that will run it, so an agent can't publish one that loses money, counts it twice, shows someone what they may not see, or leaves work with no way to finish it. The checks show that a Space kept its rules in every case they tried, which is strong evidence and not a proof. Whether they are the right rules is for a person to say.
 - **Nothing owed is forgotten.** Who owes whom what, and by when, is kept by the app itself, whichever Spaces a company has or changes. What has no other home goes on Promises and dates, a list every company has: a safety net and never a gate, so any Space keeps its own dates and does its own reminding. Status comes from there and from the records in Spaces, never from a lead's recollection.
-- **Authority never passes through a model.** Only the owner or a co-owner approves privileged actions, by confirming them in the app while signed in. Nothing a group member or an agent writes becomes an approval.
+- **Agents act on what people ask for.** Your clear words are enough for anything you're allowed to do yourself. Anything else waits for a person's yes, and no agent can give it.
 
 ## Surfaces
 

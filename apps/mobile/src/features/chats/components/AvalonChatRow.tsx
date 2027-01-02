@@ -29,7 +29,7 @@ import { AvalonBadge } from "./AvalonMarks";
 import { AvalonChatSwipe, type AvalonChatSwipeAction } from "./AvalonChatSwipe";
 import { AVALON_TASK_MARK_SIZE, AvalonTaskChatMark } from "./AvalonWorkStateSymbol";
 import { useAvalonTaskDiscussWords } from "./avalonTaskDiscussWords";
-import { avalonLines, useAvalonTextGrows } from "./avalonTextGrows";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 export interface AvalonChatRowMute {
   readonly muted: boolean;
@@ -84,6 +84,7 @@ export function AvalonChatRow(props: {
   const { view } = row;
   const unread = view.unread > 0;
   const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const taskWords = useAvalonTaskDiscussWords();
   const resolve = useMessages();
   const slot = avalonChatRowSlot(
@@ -119,6 +120,7 @@ export function AvalonChatRow(props: {
   ]
     .filter((part) => part !== null)
     .join(" ");
+  const needsYou = <AvalonBadge tone="warning" label={resolve(AVALON_HOME.needsYou)} />;
   const content = (
     <>
       {task === null ? (
@@ -189,7 +191,9 @@ export function AvalonChatRow(props: {
             />
           ) : null}
           {row.needsYou ? (
-            <AvalonBadge tone="warning" label={resolve(AVALON_HOME.needsYou)} />
+            stacks ? null : (
+              needsYou
+            )
           ) : row.mark > 0 ? (
             <View className="min-w-5 items-center rounded-full bg-primary px-1.5 py-0.5">
               <Text textRole="caption" className="font-t3-bold text-primary-foreground">
@@ -198,6 +202,7 @@ export function AvalonChatRow(props: {
             </View>
           ) : null}
         </View>
+        {row.needsYou && stacks ? <View className="flex-row">{needsYou}</View> : null}
       </View>
     </>
   );

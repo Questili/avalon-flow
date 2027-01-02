@@ -12,6 +12,7 @@ import type { AtomCommandResult } from "../../state/runtime.ts";
 
 import {
   createAvalonEngineSearch,
+  avalonEngineHitLate,
   avalonEngineHitMeta,
   avalonEnginePageContext,
   avalonEngineQuickAddDescription,
@@ -59,6 +60,14 @@ describe("avalon engine search helpers", () => {
         score: 400,
       },
     ];
+
+    const now = { now: Date.parse("2027-01-01T09:00Z"), zone: "UTC" };
+    const lateBy = (over: Partial<AvalonEngineSearchHit>) =>
+      avalonEngineHitLate({ ...hits[0]!, ...over }, now);
+    expect(lateBy({ late: true, by: "2026-12-20" })).toBe("12 days late");
+    expect(lateBy({ late: true })).toBe("Late");
+    expect(lateBy({ late: true, by: "2026-12-20", done: true })).toBeNull();
+    expect(lateBy({})).toBeNull();
 
     const past = { ...hits[1]!, id: "tasks:9", done: true };
     expect(avalonEngineSearchGroups([...hits, past]).at(-1)).toEqual({

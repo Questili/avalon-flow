@@ -208,7 +208,7 @@ function PrintSheetBody(props: {
         {state._tag === "loading" ? (
           <View className="flex-row items-center gap-3 py-4">
             <AppActivityIndicator />
-            <Text textRole="body" className="text-foreground-muted">
+            <Text textRole="body" className="min-w-0 shrink text-foreground-muted">
               {gt`Preparing PDF…`}
             </Text>
           </View>

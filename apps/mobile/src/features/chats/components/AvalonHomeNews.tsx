@@ -1,4 +1,5 @@
 import { AVALON_HOME, avalonNewsKind } from "@t3tools/client-runtime/avalon/avalonHome";
+import { avalonNewsLine } from "@t3tools/client-runtime/avalon/engine/waits";
 import type { useAvalonHome } from "@t3tools/client-runtime/avalon/react/useAvalonBell";
 import type { AvalonBellItem } from "@t3tools/contracts/avalonBell";
 import { useGT, useMessages } from "gt-react-native";
@@ -9,6 +10,7 @@ import { ListActionRow } from "../../../components/ui/ListActionRow";
 import { ListRow } from "../../../components/ui/ListRow";
 import { ListRowLayout } from "../../../components/ui/ListRowLayout";
 import { ListSection } from "../../../components/ui/ListSection";
+import { engineWholeNumbers } from "../engine/enginePage";
 import { useAvalonRowTime } from "../state/useAvalonRowTime";
 import type { AvalonWorkTarget } from "../state/useAvalonWork";
 import { AvalonLoadFailed } from "./AvalonLoadFailed";
@@ -31,6 +33,8 @@ export const AvalonHomeHeading = (props: { readonly title: string }) => (
 export function AvalonHomeNews(props: {
   readonly target: AvalonWorkTarget;
   readonly home: Pick<ReturnType<typeof useAvalonHome>, "news" | "end" | "isFresh" | "more">;
+  /** What a due day is read by: now, and the company's zone. */
+  readonly look: Parameters<typeof avalonNewsLine>[1];
   readonly titled: boolean;
 }) {
   const { news, end, isFresh, more } = props.home;
@@ -43,7 +47,13 @@ export function AvalonHomeNews(props: {
       {news.length === 0 ? null : (
         <ListSection>
           {news.map((item) => (
-            <AvalonNewsRow key={item.seq} item={item} fresh={isFresh(item.seq)} onOpen={open} />
+            <AvalonNewsRow
+              key={item.seq}
+              item={item}
+              look={props.look}
+              fresh={isFresh(item.seq)}
+              onOpen={open}
+            />
           ))}
         </ListSection>
       )}
@@ -62,26 +72,29 @@ export function AvalonHomeNews(props: {
 
 function AvalonNewsRow(props: {
   readonly item: AvalonBellItem;
+  readonly look: Parameters<typeof avalonNewsLine>[1];
   readonly fresh: boolean;
   readonly onOpen: (to: NonNullable<AvalonBellItem["to"]>) => void;
 }) {
   const { item, fresh, onOpen } = props;
   const { to } = item;
   const time = useAvalonRowTime(item.at);
+  const { title, late, rest } = avalonNewsLine(item, props.look);
+  const line = [late, rest].filter(Boolean).join(" · ");
   const row = {
-    label: item.title,
-    description: item.line,
+    label: title,
+    description: engineWholeNumbers(line),
     ...(time === null ? {} : { detail: time }),
     leading: <AvalonNoticeMark kind={avalonNewsKind(item)} unread={fresh} />,
   };
   return to === undefined ? (
     <View accessible className="bg-grouped-card">
-      <ListRowLayout {...row} />
+      <ListRowLayout {...row} description={line} />
     </View>
   ) : (
     <ListRow
       {...row}
-      {...(item.space === undefined ? {} : { spokenDescription: `${item.space}, ${item.line}` })}
+      spokenDescription={item.space === undefined ? line : `${item.space}, ${line}`}
       onPress={() => onOpen(to)}
     />
   );

@@ -684,6 +684,23 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
         assert.strictEqual(explicit._tag, "refused");
         noneHidden(explicit, [client]);
       }
+      const billed = yield* act("rhea", [
+        {
+          do: "add",
+          kind: "invoices",
+          as: "bill",
+          with: {
+            what: "Design",
+            project: app,
+            client,
+            typed_total: { minor: 100_000, currency: "INR" },
+          },
+        },
+        { do: "move", id: "$bill", by: "issue", with: { issued: TODAY } },
+      ]);
+      const seen = yield* page("dev", "invoices", idOf(billed, "bill"));
+      assert.match(seen.screen.title, /^INV/);
+      noneHidden(seen, [client]);
     }).pipe(Effect.provide(layer)),
   );
 
@@ -1156,6 +1173,13 @@ describe.each(["memory", "database"] as const)("SpaceEngine over its %s store", 
       ]);
       const bill = idOf(made, "bill");
       const { about } = yield* page("rhea", "invoices", bill);
+      // Known only by its number, it is headed by whom it is for.
+      assert.deepEqual(about?.facts?.headed, { number: "number", for: "client" });
+      assert.match(String(about?.row.cells.number), /^INV/);
+      assert.deepEqual(about?.row.cells.client, {
+        _tag: "links",
+        to: [{ id: client, title: "HIDDEN Lumen" }],
+      });
       // Its rules take no money on a draft, whatever is filled in; a credit note may be prepared.
       const draft = yield* page("rhea", "invoices", idOf(made, "draft"));
       const adds = draft.about!.can.flatMap((one) => (one.id === "add" ? [one.kind] : []));
@@ -1922,6 +1946,47 @@ screens:
       );
       assert.isTrue(blocks.some((one) => one._tag === "figures" && one.items.length === 1));
     }).pipe(Effect.provide(STORES.database)),
+);
+
+it.effect("says what marks a record late for another day than the one it is due", () =>
+  Effect.gen(function* () {
+    yield* seed;
+    const store = yield* SpaceRecords.SpaceRecords;
+    const { definition } = yield* store.company(orgId);
+    const body = `space: gear
+name: Gear
+kinds:
+  machines:
+    title: name
+    fields:
+      name: { type: text, need: true }
+      keeper: { type: person, start: me }
+      service: { type: date }
+      sent: { type: date }
+      sign_off: { type: date }
+      finished: { type: choice, of: ["yes", "no"], start: "'no'" }
+    values:
+      sign_by: "if(blank(sign_off), sent, sign_off)"
+      unserviced: { is: "if(not blank(service) and service < today, 'yes', 'no')", late: true }
+      unsigned: { is: "if(not blank(sign_by) and sign_by < today, 'yes', 'no')", late: true }
+    done: "finished = 'yes'"
+    waits: { on: keeper, by: sign_by }
+`;
+    const published = yield* store.publish(orgId, {
+      sources: [...sources, { space: "gear", version: 1, body }],
+      over: definition,
+      checkId: "gear",
+      by: "rhea",
+    });
+    assert.isTrue(published.ok, JSON.stringify(published));
+    const added = yield* act("rhea", [
+      { do: "add", kind: "machines", as: "one", with: { name: "Press", sign_off: TODAY } },
+    ]);
+    const facts = (yield* page("rhea", "gear", idOf(added, "one"))).about?.facts;
+    assert.strictEqual(facts?.due, "sign_by");
+    assert.deepEqual(facts?.lateApart, ["unserviced"]);
+    assert.strictEqual(facts?.whoSays, "Keeper");
+  }).pipe(Effect.provide(STORES.database)),
 );
 
 it.effect("shows how much is left only of what other records use up", () =>

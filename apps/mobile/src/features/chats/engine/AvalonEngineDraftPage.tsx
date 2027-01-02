@@ -205,6 +205,7 @@ export function AvalonEngineDraftPage(props: {
     ) : (
       <View className="gap-5">
         <EngineDraft
+          target={target}
           draft={value}
           studio={studio}
           viewers={pulse?.viewers ?? studio?.viewers ?? []}

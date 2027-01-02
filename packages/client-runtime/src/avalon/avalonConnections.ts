@@ -47,6 +47,12 @@ import {
   AVALON_SERVICE_UNREACHED,
   avalonFailureText,
 } from "./avalonAnswers.ts";
+import {
+  AVALON_KEY_CLEARED,
+  type AvalonKeyAddress,
+  avalonKeyAddress,
+  avalonKeyAddressLeft,
+} from "./avalonKeyAddress.ts";
 import { avalonSettingSetAll, avalonSettingSpread } from "./avalonSettingsSpread.ts";
 import { avalonSearchText } from "./avalonSearchText.ts";
 
@@ -621,6 +627,8 @@ export interface AvalonConnectionDraft {
   /** This account's own client, where its service allows one (`accountClient`). */
   readonly clientId: string;
   readonly clientSecret: string;
+  /** The address the key goes with. */
+  readonly keyAt: AvalonKeyAddress;
 }
 
 export const avalonConnectionDraft = (
@@ -635,7 +643,29 @@ export const avalonConnectionDraft = (
   secretUrl: "",
   clientId: "",
   clientSecret: "",
+  keyAt: avalonKeyAddress(),
 });
+
+/** The form once its address is left: another server's address clears the key. */
+export function avalonConnectionDraftLeft(draft: AvalonConnectionDraft): AvalonConnectionDraft {
+  const keyAt = avalonKeyAddressLeft(draft.keyAt, draft.url, draft.key.trim() !== "");
+  return keyAt === draft.keyAt ? draft : { ...draft, keyAt, key: keyAt.cleared ? "" : draft.key };
+}
+
+/** The form as Connect takes it, or `stopped` once when its key was cleared: say so instead. */
+export function avalonConnectionDraftReady(draft: AvalonConnectionDraft): {
+  readonly draft: AvalonConnectionDraft;
+  readonly stopped: boolean;
+} {
+  const left = avalonConnectionDraftLeft(draft);
+  return left.keyAt.cleared
+    ? { stopped: true, draft: { ...left, keyAt: { ...left.keyAt, cleared: false } } }
+    : { stopped: false, draft: left };
+}
+
+/** What to say while the key is gone and no other was typed. */
+export const avalonConnectionKeyCleared = (draft: AvalonConnectionDraft) =>
+  draft.keyAt.cleared && draft.key === "" ? AVALON_KEY_CLEARED : null;
 
 /** Something was typed into the Add sheet, so closing it asks first. */
 export const avalonConnectionDraftTyped = (draft: AvalonConnectionDraft): boolean =>

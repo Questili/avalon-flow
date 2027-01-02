@@ -671,6 +671,7 @@ function ReadyPage(props: {
               <EngineStackSearch
                 host={host}
                 page={page}
+                context={context}
                 name={name}
                 text={looksFor}
                 openId={props.openId}
@@ -944,7 +945,7 @@ function EngineRecordPage(props: {
         <EnginePinDialog
           target={host.target}
           record={row.id}
-          title={title}
+          title={row.title}
           online={host.online}
           onClose={() => setPinning(false)}
         />

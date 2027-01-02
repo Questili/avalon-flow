@@ -49,7 +49,7 @@ import {
 } from "./components/AvalonReadyMadeSpaces";
 import { useEngineMayStart } from "./engine/useEngineBuild";
 import { AvalonTeamEntry } from "./AvalonTeamScreen";
-import { AvalonConnectAi } from "./components/AvalonIntro";
+import { AvalonConnectAi, AvalonConnectAiLine } from "./components/AvalonIntro";
 import { AvalonPlaceEntries } from "./components/AvalonPlaceEntries";
 import { AvalonAvatar } from "./components/AvalonAvatar";
 import {
@@ -138,6 +138,7 @@ import {
 } from "./components/avalonRowMotion";
 import { useAvalonListPull } from "./components/useAvalonListPull";
 import { avalonTabFoot, useAvalonTab } from "./components/AvalonTab";
+import { avalonLines, useAvalonTextGrows } from "./components/avalonTextGrows";
 
 const NO_ENVIRONMENT = EnvironmentId.make("avalon:none");
 
@@ -608,6 +609,11 @@ export function AvalonChatsView(props: {
           words ? null : (
             <>
               {agents}
+              {props.firstAgentAt === undefined ? null : (
+                <AvalonFirstAgentOr target={props.firstAgentAt} beside>
+                  {null}
+                </AvalonFirstAgentOr>
+              )}
               {props.start}
             </>
           )
@@ -640,16 +646,25 @@ export function AvalonChatsView(props: {
 /** A company with no agent yet: its Chief of staff is made and its chat opens. */
 function AvalonFirstAgentOr(props: {
   readonly target: AvalonScreenTarget;
-  readonly children: ReactElement;
+  /** Under chats with people, which it leaves the person in. */
+  readonly beside?: boolean;
+  readonly children: ReactElement | null;
 }) {
   const m = useMessages();
   // Someone choosing their first Space here never asked for the chat, so it is made beside them.
   const choosing = useAvalonNeedsSpace(props.target);
-  const first = useAvalonFirstAgent(props.target, choosing);
+  const beside = props.beside === true;
+  const first = useAvalonFirstAgent(props.target, choosing || beside);
   if (first === null) return choosing ? null : props.children;
-  if (first._tag === "making") return <AvalonChatRowSkeletons />;
+  if (first._tag === "making") return beside ? null : <AvalonChatRowSkeletons />;
+  // Over the Spaces to choose from, the line says it already.
+  if (first._tag === "account" && choosing) return null;
   if (first._tag === "account")
-    return (
+    return beside ? (
+      <View className="px-4 py-2">
+        <AvalonConnectAiLine environmentId={props.target.environmentId} />
+      </View>
+    ) : (
       <AvalonConnectAi
         environmentId={props.target.environmentId}
         agentName={AVALON_CHIEF_OF_STAFF.name}
@@ -923,6 +938,7 @@ function AvalonAgentsToMessage(props: {
   const gt = useGT();
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? !props.hasChats;
+  const grows = useAvalonTextGrows();
   return (
     <View className="pt-2">
       <Pressable
@@ -955,13 +971,17 @@ function AvalonAgentsToMessage(props: {
                 <View className="min-w-0 flex-1 gap-0.5">
                   <Text
                     textRole="body"
-                    numberOfLines={1}
+                    numberOfLines={avalonLines(1, grows)}
                     className="font-t3-medium text-foreground"
                   >
                     {agent.name}
                   </Text>
                   {agent.intro === null ? null : (
-                    <Text textRole="footnote" numberOfLines={1} className="text-foreground-muted">
+                    <Text
+                      textRole="footnote"
+                      numberOfLines={avalonLines(1, grows)}
+                      className="text-foreground-muted"
+                    >
                       {agent.intro}
                     </Text>
                   )}

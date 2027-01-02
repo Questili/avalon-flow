@@ -18,7 +18,7 @@ import * as Dialog from "../../../components/ui/Dialog";
 import { EmptyState } from "../../../components/ui/EmptyState";
 import { Notice } from "../../../components/ui/Notice";
 import { connectionTone } from "../../connection/connectionTone";
-import { useAvalonTimeStacks } from "./avalonTextGrows";
+import { useAvalonTextStacks } from "./avalonTextGrows";
 import { environmentPresentations } from "../../../state/presentation";
 import {
   AVALON_USE_THIS_HOST,
@@ -419,7 +419,7 @@ export function AvalonStaleNoticeView(props: {
   readonly floating?: boolean;
 }) {
   const { notice, reconnect } = props;
-  const large = useAvalonTimeStacks();
+  const large = useAvalonTextStacks();
   if (large && props.floating && notice.offline) {
     return (
       <AvalonOfflineBar message={notice.message} status={props.status} reconnect={reconnect} />

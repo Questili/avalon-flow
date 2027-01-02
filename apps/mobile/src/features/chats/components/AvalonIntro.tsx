@@ -10,14 +10,18 @@ import { avalonLeadNoModel } from "@t3tools/client-runtime/avalon/avalonLeadPres
 import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react-native";
+import type { ReactNode } from "react";
 import { View } from "react-native";
 
 import { AppText as Text } from "../../../components/ui/AppText";
 import { Button } from "../../../components/ui/Button";
 import { EmptyState } from "../../../components/ui/EmptyState";
+import { Notice } from "../../../components/ui/Notice";
 import { useComposerDraft } from "../../../state/use-composer-drafts";
 import { useEnvironmentScope } from "../../../state/session";
 import { useAvalonAgentModelOptions } from "../AvalonAgentModelRow";
+import { useAvalonNeedsAi } from "../state/useAvalonFirstAgent";
+import type { AvalonWorkTarget } from "../state/useAvalonWork";
 
 /** An agent's empty chat, or the place it will be, while no AI account can answer. */
 export function AvalonConnectAi(props: {
@@ -38,6 +42,47 @@ export function AvalonConnectAi(props: {
             onAction: () => navigation.navigate("SettingsProviderAccounts"),
           }
         : {})}
+    />
+  );
+}
+
+/** The same as one line: the button for who may connect one, who to ask for anyone else. */
+export function AvalonConnectAiLine(props: {
+  readonly environmentId: EnvironmentId;
+  /** Closes what the line stands in, which would stay open behind the sign-in. */
+  readonly onLeave?: () => void;
+}) {
+  const navigation = useNavigation();
+  const m = useMessages();
+  const canSignIn = useEnvironmentScope(props.environmentId, AuthProvidersManageScope);
+  return canSignIn ? (
+    <Notice
+      message={m(AVALON_CONNECT_AI.detail)}
+      action={{
+        label: m(AVALON_CONNECT_AI.action),
+        onPress: () => {
+          props.onLeave?.();
+          navigation.navigate("SettingsProviderAccounts");
+        },
+      }}
+    />
+  ) : (
+    <Notice message={m(avalonLeadNoModel(false).detail)} />
+  );
+}
+
+/** That line while the company's first agent waits for an AI account, else `otherwise`. */
+export function AvalonNeedsAiLine(props: {
+  readonly target: AvalonWorkTarget;
+  readonly onLeave?: () => void;
+  readonly otherwise?: ReactNode;
+}) {
+  const { target, onLeave } = props;
+  if (!useAvalonNeedsAi(target)) return props.otherwise ?? null;
+  return (
+    <AvalonConnectAiLine
+      environmentId={target.environmentId}
+      {...(onLeave === undefined ? {} : { onLeave })}
     />
   );
 }

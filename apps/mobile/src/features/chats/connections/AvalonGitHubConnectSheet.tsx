@@ -177,7 +177,7 @@ export function AvalonGitHubConnectSheet(props: { readonly target: AvalonConnect
                       className="flex-row items-center justify-center gap-2"
                     >
                       <AppActivityIndicator />
-                      <Text textRole="footnote" className="text-foreground-muted">
+                      <Text textRole="footnote" className="min-w-0 shrink text-foreground-muted">
                         {COPY.waiting}
                       </Text>
                     </View>

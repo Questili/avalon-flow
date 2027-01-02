@@ -12,6 +12,9 @@ import {
   avalonCompanyMail,
   avalonRuleMailboxes,
   avalonConnectionDraft,
+  avalonConnectionDraftLeft,
+  avalonConnectionDraftReady,
+  avalonConnectionKeyCleared,
   avalonConnectionDraftTyped,
   avalonConnectionProvider,
   avalonConnectionAttentionRank,
@@ -25,6 +28,7 @@ import {
   type AvalonConnectionDraft,
   type AvalonConnectionStatus,
 } from "@t3tools/client-runtime/avalon/avalonConnections";
+import { AVALON_KEY_CLEARED } from "@t3tools/client-runtime/avalon/avalonKeyAddress";
 import { AVALON_GITHUB_WATCH_COPY as GITHUB_REPOS } from "@t3tools/client-runtime/avalon/avalonGitHub";
 import { AVALON_MAIL_RULES as RULES } from "@t3tools/client-runtime/avalon/avalonMailRules";
 import { avalonFold } from "@t3tools/client-runtime/avalon/avalonFold";
@@ -135,7 +139,7 @@ export function AvalonConnectionsSettings() {
       </AvalonSettingsSection>
     </AvalonSettingsPage>
   ) : (
-    <Connections environmentId={target.environmentId} orgId={target.orgId} />
+    <Connections key={target.orgId} environmentId={target.environmentId} orgId={target.orgId} />
   );
 }
 
@@ -389,6 +393,7 @@ function ConnectionsBody(
     return (
       <AvalonSettingsSubpage title={address} backTo={m(COPY.title)} onBack={back}>
         <AvalonConnectionPage
+          key={opened.connectionId}
           environmentId={environmentId}
           orgId={orgId}
           connection={opened}
@@ -860,13 +865,19 @@ export function AddDialog(props: {
   const accountClient =
     signIn && ownerClient !== null ? AVALON_OWNER_CLIENT_SETUP[ownerClient].accountClient : null;
 
+  const gone = avalonConnectionKeyCleared(draft);
+  const said = problem ?? (gone === null ? null : m(gone));
+
   const submit = async (allowInside?: string) => {
     if (busy || setup) return;
     setInside(null);
+    const ready = avalonConnectionDraftReady(draft);
+    setDraft(ready.draft);
+    if (ready.stopped) return setProblem(m(AVALON_KEY_CLEARED));
     if (props.own !== undefined) {
       setBusy(true);
       setProblem(null);
-      const failed = await props.own.add(draft);
+      const failed = await props.own.add(ready.draft);
       setBusy(false);
       if (failed === null) props.onClose();
       else setProblem(failed);
@@ -878,7 +889,7 @@ export function AddDialog(props: {
     setProblem(null);
     if (signIn) {
       const popup = openSignInWindow();
-      const started = await actions.signInNew(draft, props.services, "web");
+      const started = await actions.signInNew(ready.draft, props.services, "web");
       setBusy(false);
       if (!started.ok) {
         popup?.close();
@@ -893,7 +904,7 @@ export function AddDialog(props: {
       });
       return;
     }
-    const outcome = await actions.add(draft, props.services, allowInside);
+    const outcome = await actions.add(ready.draft, props.services, allowInside);
     setBusy(false);
     if (outcome.ok) props.onAdded(outcome.value);
     else if ("insideHost" in outcome) setInside(outcome.insideHost);
@@ -930,12 +941,14 @@ export function AddDialog(props: {
                       value={service ?? null}
                       disabled={busy}
                       onPick={(picked) => {
+                        setWaiting(null);
+                        if (picked.service === service?.service) return;
                         setChosen(true);
                         setProblem(null);
-                        setWaiting(null);
                         setChangingClient(false);
                         setOwnClient(false);
-                        setDraft({ ...avalonConnectionDraft(picked.service), key: draft.key });
+                        setInside(null);
+                        setDraft(avalonConnectionDraft(picked.service));
                       }}
                     />
                   </>
@@ -967,6 +980,11 @@ export function AddDialog(props: {
                     onChange={(event) => {
                       setInside(null);
                       setDraft({ ...draft, url: event.target.value });
+                    }}
+                    onBlur={() => {
+                      setDraft(avalonConnectionDraftLeft);
+                      if (avalonConnectionKeyCleared(avalonConnectionDraftLeft(draft)))
+                        setProblem(null);
                     }}
                   />
                 </div>
@@ -1160,9 +1178,9 @@ export function AddDialog(props: {
                   </AlertAction>
                 </Alert>
               )}
-              {problem === null ? null : (
+              {said === null ? null : (
                 <Alert variant="error">
-                  <AlertDescription>{problem}</AlertDescription>
+                  <AlertDescription>{said}</AlertDescription>
                 </Alert>
               )}
             </div>

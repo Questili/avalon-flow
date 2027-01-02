@@ -28,7 +28,7 @@ import type { AvalonAgentId } from "@t3tools/contracts/avalonChat";
 import { AVALON_NO_CURRENCY } from "@t3tools/contracts/avalonCurrency";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { memo, useEffect, useRef, useState } from "react";
-import { Pressable, useWindowDimensions, View } from "react-native";
+import { Pressable, View } from "react-native";
 
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -47,7 +47,12 @@ import { AvalonBillPicture } from "./components/AvalonBillPicture";
 import { AvalonLoadFailed } from "./components/AvalonLoadFailed";
 import { AvalonBadge } from "./components/AvalonMarks";
 import { AvalonAddressSentence } from "./components/AvalonSenderAddress";
-import { avalonWholeWords } from "./components/avalonTextGrows";
+import {
+  avalonLines,
+  avalonWholeWords,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "./components/avalonTextGrows";
 import { targetOf } from "./components/AvalonFormShell";
 import { AvalonRow, AvalonRowList, avalonRowsMove } from "./components/avalonRowMotion";
 import { AvalonWorkFrame, AvalonWorkLoading } from "./components/AvalonWorkPieces";
@@ -505,8 +510,6 @@ const PILL = {
   attention: "warning",
   done: "ok",
 } as const satisfies Record<AvalonBillTone, string>;
-// From this text size what sits side by side stacks, so neither breaks mid-word.
-const LARGE_TEXT_SCALE = 1.5;
 
 const CHANGES: ReadonlySet<AvalonBillAction> = new Set([
   "keep",
@@ -542,7 +545,8 @@ const BillRow = memo(function BillRow(props: {
   const rest = taps.filter((action) => action !== "keep");
   const note = view.problem ?? view.skipped;
   const duplicate = view.row.state === "duplicate";
-  const stacked = useWindowDimensions().fontScale >= LARGE_TEXT_SCALE;
+  const stacked = useAvalonTextStacks();
+  const grows = useAvalonTextGrows();
   const name = avalonBillName(view.row);
   return (
     <View
@@ -561,7 +565,7 @@ const BillRow = memo(function BillRow(props: {
           <View className={stacked ? "gap-0.5" : "min-w-0 flex-1 gap-0.5"}>
             <Text
               textRole="body"
-              numberOfLines={2}
+              numberOfLines={avalonLines(2, grows)}
               accessibilityLabel={view.accessibilityLabel}
               className="font-t3-medium text-foreground"
             >

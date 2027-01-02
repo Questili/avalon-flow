@@ -38,6 +38,7 @@ vi.mock("react-native", () => {
   const box = ({ children }: Props) => <div>{children}</div>;
   return {
     Platform: { OS: "ios" },
+    useWindowDimensions: () => ({ width: 390, height: 844, fontScale: 1 }),
     View: box,
     Text: ({ children }: Props) => <span>{children}</span>,
     TextInput: () => null,

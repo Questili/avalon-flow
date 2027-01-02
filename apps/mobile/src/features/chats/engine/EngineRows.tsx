@@ -4,7 +4,7 @@ import type {
   AvalonLookTone,
   AvalonRowLook,
 } from "@t3tools/client-runtime/avalon/engine/lookTypes";
-import { avalonCheckColumn } from "@t3tools/client-runtime/avalon/engine/spaceLook";
+import { avalonCheckColumn, avalonRowName } from "@t3tools/client-runtime/avalon/engine/spaceLook";
 import type { AvalonEngineColumn, AvalonEngineDoable } from "@t3tools/contracts/avalonEngine";
 import { useGT } from "gt-react-native";
 import { useEffect, useState } from "react";
@@ -20,6 +20,7 @@ import { AvalonRow } from "../components/avalonRowMotion";
 import { AvalonTick } from "../components/AvalonTick";
 import { avalonSchedule } from "../state/useAvalonWork";
 import { AppActivityIndicator } from "../../../components/ui/AppActivityIndicator";
+import { engineWholeNumbers } from "./enginePage";
 import { AvalonWorkStateSymbol } from "../components/AvalonWorkStateSymbol";
 
 const ROW_TONES: Partial<Record<AvalonLookTone, RecordRowTone>> = { late: "late", near: "soon" };
@@ -90,10 +91,12 @@ function ChoiceRow(
           tintColorClassName={on ? "accent-primary" : "accent-icon-muted"}
         />
       }
-      line={row.second
-        .map((cell) => cell.text)
-        .filter(isText)
-        .join(" · ")}
+      line={engineWholeNumbers(
+        row.second
+          .map((cell) => cell.text)
+          .filter(isText)
+          .join(" · "),
+      )}
       amount={row.trailing?.text ?? undefined}
       onPress={() => props.onToggle(row)}
     />
@@ -127,10 +130,10 @@ function ActRow(props: EngineRowProps) {
     !secondCells.some((cell) => cell.text === lead.text)
       ? { text: lead.text, tone: ROW_TONES[lead.tone] }
       : null;
-  // Red alone doesn't say why: "Overdue Dec 11", as on the web.
+  // Red alone doesn't say why: "12 days late · due Dec 11", as on the web.
   const why =
     row.late !== null && toned?.tone === "late" && !secondCells.some((one) => one.text === row.late)
-      ? `${row.late} `
+      ? `${row.late} · `
       : "";
   const mark =
     toned?.text != null
@@ -158,7 +161,10 @@ function ActRow(props: EngineRowProps) {
   const spoken =
     toggleCol === null
       ? row.spoken
-      : [toggled ? toggleCol.label : gt`Not ${{ label: toggleCol.label.toLowerCase() }}`, row.title]
+      : [
+          toggled ? toggleCol.label : gt`Not ${{ label: toggleCol.label.toLowerCase() }}`,
+          avalonRowName(row),
+        ]
           .filter(Boolean)
           .join(", ");
   const toggleNext = () => {
@@ -182,7 +188,7 @@ function ActRow(props: EngineRowProps) {
               ) : (
                 <AvalonTick
                   className="justify-center"
-                  label={gt`${{ action: run.label }}: ${{ title: row.title }}`}
+                  label={gt`${{ action: run.label }}: ${{ title: avalonRowName(row) }}`}
                   disabled={busy}
                   onPress={() => acts.onAct(run, row)}
                 >
@@ -197,8 +203,8 @@ function ActRow(props: EngineRowProps) {
                   className="justify-center"
                   label={
                     toggled
-                      ? gt`Undo ${{ action: toggleCol.label }}: ${{ title: row.title }}`
-                      : gt`${{ action: toggleCol.label }}: ${{ title: row.title }}`
+                      ? gt`Undo ${{ action: toggleCol.label }}: ${{ title: avalonRowName(row) }}`
+                      : gt`${{ action: toggleCol.label }}: ${{ title: avalonRowName(row) }}`
                   }
                   disabled={busy}
                   onPress={toggleNext}
@@ -224,14 +230,14 @@ function ActRow(props: EngineRowProps) {
           }
         : {})}
       mark={mark}
-      line={line}
+      line={engineWholeNumbers(line)}
       amount={row.trailing?.text ?? undefined}
       onPress={() => acts.onOpen(row)}
       onLongPress={holdable ? () => acts.onHold(list, row) : undefined}
       more={
         props.moves === true && holdable
           ? {
-              label: gt`What you can do with ${{ title: row.title }}`,
+              label: gt`What you can do with ${{ title: avalonRowName(row) }}`,
               onPress: () => acts.onHold(list, row),
             }
           : undefined

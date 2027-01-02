@@ -4,6 +4,7 @@ import { avalonHostLink } from "@t3tools/client-runtime/avalon/avalonHost";
 import { avalonMoneyText } from "@t3tools/client-runtime/avalon/avalonLists";
 import {
   type AvalonOpenBillBatch,
+  avalonSpaceWaitName,
   avalonSpaceWaitParts,
   type AvalonSpaceWaitRow,
 } from "@t3tools/client-runtime/avalon/engine/waits";
@@ -17,7 +18,7 @@ import type { AvalonOrgId } from "@t3tools/contracts/avalonChat";
 import type { AvalonEngineWaitItem } from "@t3tools/contracts/avalonEngineWaits";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useGT, useMessages } from "gt-react";
+import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 
@@ -28,7 +29,7 @@ import { avalonHookApp } from "../avalonHookApp";
 import { AvalonNoticeMark } from "../AvalonNoticeMark";
 import { AvalonPendingLabel } from "../AvalonPendingLabel";
 import { AVALON_BILLS_PATH } from "../avalonPlaceSearch";
-import { AVALON_TASK_LEAD_TONE } from "../AvalonTaskRowParts";
+import { AVALON_TASK_LEAD_TONE, AvalonNumberedLine } from "../AvalonTaskRowParts";
 import { avalonIsElsewhere, toastAvalonDone, toastAvalonUndo } from "../avalonUndoToast";
 import { useAvalonHostAt } from "../useAvalonHost";
 import { useAvalonWorkDirectory } from "../useAvalonWork";
@@ -59,6 +60,7 @@ export function EngineWaitsSection(props: Waits) {
       key={`${props.environmentId}:${props.orgId}`}
       {...props}
       me={names.me ?? ""}
+      zone={names.zone ?? undefined}
       calls={calls}
       online={online}
     />
@@ -69,12 +71,15 @@ export function EngineWaitsSection(props: Waits) {
 export function EngineWaits(
   props: Waits & {
     readonly me: string;
+    /** The company's, which says what day it is. */
+    readonly zone?: string | undefined;
     readonly calls: AvalonWaitCalls;
     readonly online: boolean;
   },
 ) {
   const m = useMessages();
   const gt = useGT();
+  const locale = useLocale();
   const navigate = useNavigate();
   const { environmentId, orgId } = props;
   const target = { environmentId, orgId };
@@ -125,6 +130,7 @@ export function EngineWaits(
     );
   if (rows.length === 0 && props.batches.length === 0) return <>{dialog}</>;
   const now = new Date(props.nowMs);
+  const look = { now: props.nowMs, zone: props.zone, locale, m };
   return (
     <>
       {dialog}
@@ -183,7 +189,9 @@ export function EngineWaits(
                 </li>
               );
             const { item } = row;
-            const { due, rest } = avalonSpaceWaitParts(item, now);
+            const { title, number } = avalonSpaceWaitName(item);
+            const { late, due, rest } = avalonSpaceWaitParts(item, look);
+            const quiet = [due, rest].filter(Boolean).join(" · ");
             const step = stepOf(item);
             return (
               <li key={row.key} className="flex flex-col sm:flex-row sm:items-center">
@@ -201,19 +209,19 @@ export function EngineWaits(
                     SPACE_ROW_STATES,
                   )}
                 >
-                  <AvalonNoticeMark kind="reminder" late={item.late} />
+                  <AvalonNoticeMark kind="reminder" late={late !== null} />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <span className="line-clamp-2 text-sm font-medium text-foreground wrap-anywhere">
-                      {item.title}
+                      {title}
                     </span>
-                    <span className="min-w-0 truncate text-xs text-muted-foreground">
-                      {due === null ? null : (
-                        <span className={item.late ? AVALON_TASK_LEAD_TONE.late : undefined}>
-                          {due}
+                    <span className="line-clamp-2 min-w-0 text-xs text-muted-foreground wrap-anywhere max-[24rem]:line-clamp-3">
+                      {late === null ? null : (
+                        <span className={cn("font-medium", AVALON_TASK_LEAD_TONE.late)}>
+                          {late}
                         </span>
                       )}
-                      {due === null || rest === "" ? null : " · "}
-                      {rest}
+                      {late === null || quiet === "" ? null : " · "}
+                      <AvalonNumberedLine line={quiet} number={number} />
                     </span>
                   </div>
                   {item.amount === undefined ? null : (

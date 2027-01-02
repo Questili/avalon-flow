@@ -9,7 +9,8 @@ import {
 } from "@t3tools/client-runtime/avalon/avalonWaiting";
 import type { AvalonComposerContext } from "@t3tools/client-runtime/avalon/react/useAvalonComposerState";
 import { useGT, useMessages } from "gt-react-native";
-import { Pressable, View } from "react-native";
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native";
+import { useKeyboardState } from "react-native-keyboard-controller";
 
 import { SymbolView, type AppSymbolName } from "../../../components/ui/AppSymbol";
 import { AppText as Text } from "../../../components/ui/AppText";
@@ -17,6 +18,8 @@ import { Menu } from "./AvalonMenu";
 import { AvalonOverlayList } from "./AvalonOverlayList";
 import { AVALON_ACTION_ICONS } from "./avalonMenus";
 import { cn } from "../../../lib/cn";
+import { useScaledTextRole } from "../../settings/appearance/useScaledTextRole";
+import { avalonLines, useAvalonTextGrows, useAvalonTextStacks } from "./avalonTextGrows";
 
 /** What the queue offers on each row; edit puts the message back in the box. */
 export interface AvalonComposerQueueActions {
@@ -28,28 +31,42 @@ export interface AvalonComposerQueueActions {
   readonly move: ((id: string, to: number) => void) | null;
 }
 
+/** The reply's first line and its x. */
+export const AVALON_STRIP_LEAST = 56;
+/** Beside the lines of a reply: its padding, the gap between them and the bar's edge. */
+const REPLY_BESIDE_TEXT = 20;
+
 /**
  * Everything attached over the box in one bar: the message being answered, the doc section pointed
  * at, and the messages queued to go after the reply, first to go first. Each has its own way out.
  */
 export function AvalonComposerContextStrip(props: {
   readonly context: AvalonComposerContext;
+  /** What the box leaves it at large text; null where it stands as tall as it is. */
+  readonly room: number | null;
   readonly onClearReply: () => void;
   readonly onClearRef: () => void;
   readonly queue: AvalonComposerQueueActions;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { context, queue } = props;
+  const grows = useAvalonTextGrows();
+  const keyboardUp = useKeyboardState((state) => state.isVisible);
+  const footnote = useScaledTextRole("footnote").lineHeight * useWindowDimensions().fontScale;
+  const { context, queue, room } = props;
   if (context.empty) return null;
+  // The quote is a preview, so it is what gives way: to one line with the keyboard up, then to none.
+  const most = keyboardUp || !grows ? 1 : 3;
+  const quoteLines =
+    room === null
+      ? most
+      : Math.min(most, Math.max(0, Math.floor((room - REPLY_BESIDE_TEXT) / footnote) - 1));
+  const nameLines = avalonLines(1, grows && !keyboardUp);
   const ours = context.queued.filter((row) => row.canAct).length;
   const pendingLabel =
     context.pendingRef === null ? null : avalonDocRefLabel(context.pendingRef.ref);
-  return (
-    <View
-      className="mx-1 mb-1 overflow-hidden rounded-2xl border border-separator bg-subtle"
-      style={{ borderCurve: "continuous" }}
-    >
+  const rows = (
+    <>
       {context.replyTo === null ? null : (
         <View className="min-h-14 flex-row items-start pl-4">
           <View className="absolute inset-y-0 left-0 w-1 bg-primary" />
@@ -60,14 +77,16 @@ export function AvalonComposerContextStrip(props: {
           >
             <Text
               textRole="footnote"
-              numberOfLines={1}
+              numberOfLines={nameLines}
               className="font-t3-semibold text-primary-text"
             >
               {context.replyTo.author}
             </Text>
-            <Text textRole="footnote" numberOfLines={1} className="text-foreground">
-              {context.replyTo.line}
-            </Text>
+            {quoteLines === 0 ? null : (
+              <Text textRole="footnote" numberOfLines={quoteLines} className="text-foreground">
+                {context.replyTo.line}
+              </Text>
+            )}
           </View>
           <StripButton icon="xmark" label={gt`Cancel reply`} round onPress={props.onClearReply} />
         </View>
@@ -79,14 +98,18 @@ export function AvalonComposerContextStrip(props: {
             context.replyTo !== null && "border-t border-separator",
           )}
         >
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5 self-center rounded-full border border-separator bg-grouped-card px-2.5 py-1">
+          <View className="min-w-0 flex-1 flex-row items-center gap-1.5 self-center rounded-2xl border border-separator bg-grouped-card px-2.5 py-1">
             <SymbolView
               name={context.pendingRef.ref._tag === "space" ? "square.grid.2x2" : "doc.text"}
               size={12}
               tintColorClassName="accent-icon-muted"
               type="monochrome"
             />
-            <Text textRole="footnote" numberOfLines={1} className="min-w-0 flex-1 text-foreground">
+            <Text
+              textRole="footnote"
+              numberOfLines={nameLines}
+              className="min-w-0 flex-1 text-foreground"
+            >
               {m(avalonPendingRefAbout(pendingLabel))}
             </Text>
           </View>
@@ -106,7 +129,7 @@ export function AvalonComposerContextStrip(props: {
               "border-t border-separator",
           )}
         >
-          <View className="min-h-8 flex-row items-center justify-between gap-2 px-3">
+          <View className="min-h-8 flex-row flex-wrap items-center justify-between gap-x-2 px-3">
             <Text textRole="caption" className="text-foreground-muted">
               {context.queuedCount}
             </Text>
@@ -136,6 +159,26 @@ export function AvalonComposerContextStrip(props: {
           </AvalonOverlayList>
         </View>
       )}
+    </>
+  );
+  return (
+    <View
+      className="mx-1 mb-1 overflow-hidden rounded-2xl border border-separator bg-subtle"
+      style={{ borderCurve: "continuous" }}
+    >
+      {room === null ? (
+        rows
+      ) : (
+        // Whatever else is short of room scrolls under the reply's x, never the x under the bar.
+        <ScrollView
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          alwaysBounceVertical={false}
+          style={{ flexGrow: 0, maxHeight: Math.max(AVALON_STRIP_LEAST, room) }}
+        >
+          {rows}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -147,6 +190,8 @@ function AvalonQueuedRow(props: {
   readonly queue: AvalonComposerQueueActions;
 }) {
   const gt = useGT();
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const { row, index, queue } = props;
   const actions = [
     ...(queue.move === null || !row.canMoveUp
@@ -171,22 +216,34 @@ function AvalonQueuedRow(props: {
     if (id === "edit") void queue.edit(row.id);
     if (id === "remove") void queue.remove(row.id);
   };
+  const status = (
+    <Text
+      textRole="caption"
+      className={row.waiting ? "text-foreground-muted" : "text-warning-foreground"}
+    >
+      {row.status}
+    </Text>
+  );
   return (
     <View
       accessible={!row.canAct}
       accessibilityLabel={`${AVALON_WAITING_COPY.position(row.position, props.total)}. ${row.line}. ${row.status}`}
       className="min-h-10 flex-row items-center gap-2 pl-3"
     >
-      <Text textRole="caption" className="w-3 text-foreground-muted tabular-nums">
+      <Text textRole="caption" className="min-w-3 text-foreground-muted tabular-nums">
         {row.position}
       </Text>
       <View className="min-w-0 flex-1">
         {row.replyQuote === undefined ? null : (
-          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={avalonLines(1, grows)}
+            className="text-foreground-muted"
+          >
             {gt`Replying to ${{ author: row.replyQuote.author }}`}
           </Text>
         )}
-        <Text textRole="footnote" numberOfLines={1} className="text-foreground">
+        <Text textRole="footnote" numberOfLines={grows ? 3 : 1} className="text-foreground">
           {row.line}
         </Text>
         {row.error === null ? null : (
@@ -194,13 +251,9 @@ function AvalonQueuedRow(props: {
             {row.error}
           </Text>
         )}
+        {stacks ? status : null}
       </View>
-      <Text
-        textRole="caption"
-        className={row.waiting ? "text-foreground-muted" : "text-warning-foreground"}
-      >
-        {row.status}
-      </Text>
+      {stacks ? null : status}
       {/* Another device or window sends it; this one only shows it. */}
       {!row.canAct ? (
         <View className="w-3" />

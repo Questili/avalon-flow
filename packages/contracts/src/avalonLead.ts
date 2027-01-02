@@ -517,6 +517,9 @@ export const MemoryItemFrontMatter = Schema.Struct({
   // that they bear the item out. Server-written; absent before quotes and on unworded events.
   quote: Schema.optional(Schema.String),
   links: Schema.Array(Schema.String),
+  // On a card's decision: what the card said beside its question, in the asking agent's words and
+  // never the words of whoever answered. Server-written.
+  asker_wrote: Schema.optional(Schema.String),
   sender_mail_voice: Schema.optional(Schema.Boolean),
   // Whether only the owner's own turns may see the item. Absent on an item nobody has labelled
   // yet, which reads as sensitive.

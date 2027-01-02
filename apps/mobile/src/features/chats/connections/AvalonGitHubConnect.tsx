@@ -64,6 +64,12 @@ import {
   AvalonGitHubTriggers,
   useAvalonGuardActions,
 } from "./AvalonGitHubRepoRows";
+import { cn } from "../../../lib/cn";
+import {
+  avalonLines,
+  useAvalonTextGrows,
+  useAvalonTextStacks,
+} from "../components/avalonTextGrows";
 
 /** The GitHub section of Settings → Connections; only owners and co-owners reach that screen. */
 export function AvalonGitHubSection(props: {
@@ -168,6 +174,8 @@ const STEP_MARKS = {
 
 /** What GitHub needs to work fully, and how far it is: Account, App, Installed, Instant events. */
 function Checklist(props: { readonly status: AvalonGitHubStatus }) {
+  const grows = useAvalonTextGrows();
+  const stacks = useAvalonTextStacks();
   const m = useMessages();
   return (
     <View className="flex-row flex-wrap gap-2 pb-2">
@@ -176,7 +184,10 @@ function Checklist(props: { readonly status: AvalonGitHubStatus }) {
           key={step.key}
           accessible
           accessibilityLabel={`${step.label}, ${step.word}`}
-          className="min-w-[130px] flex-1 basis-[45%] flex-row items-center gap-2.5 rounded-2xl bg-grouped-card px-3 py-2.5"
+          className={cn(
+            "flex-row items-center gap-2.5 rounded-2xl bg-grouped-card px-3 py-2.5",
+            stacks ? "w-full" : "min-w-[130px] flex-1 basis-[45%]",
+          )}
         >
           <SymbolView
             name={STEP_MARKS[step.state].icon}
@@ -188,7 +199,11 @@ function Checklist(props: { readonly status: AvalonGitHubStatus }) {
             <Text textRole="footnote" className="font-t3-medium text-foreground">
               {step.label}
             </Text>
-            <Text numberOfLines={1} textRole="caption" className="text-foreground-muted">
+            <Text
+              numberOfLines={avalonLines(1, grows)}
+              textRole="caption"
+              className="text-foreground-muted"
+            >
               {step.word}
             </Text>
           </View>

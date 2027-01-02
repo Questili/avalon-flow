@@ -28,6 +28,8 @@ export type AvalonFailure =
 
 /** A Retry button's label. Show it only where `failure.retry` is true. */
 export const AVALON_RETRY = msg("Try again");
+/** A page that broke while drawing. Everything around it still works, so it says so. */
+export const AVALON_PAGE_FAILED = msg("This page couldn’t open. Try again, or go to another page.");
 /** The heading while the Avalon host can't be reached. */
 export const AVALON_HOST_OFFLINE = msg("Avalon Flow is offline");
 /** Under a heading that already says what failed, for a request that got no answer. */

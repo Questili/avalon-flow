@@ -152,6 +152,7 @@ export interface AvalonQuoted {
 }
 
 export function AvalonReplyQuote(props: { readonly quote: AvalonQuoted; readonly own: boolean }) {
+  const grows = useAvalonTextGrows();
   const gt = useGT();
   const { author, line } = props.quote;
   const label =
@@ -164,7 +165,11 @@ export function AvalonReplyQuote(props: { readonly quote: AvalonQuoted; readonly
         tintColorClassName="accent-icon-muted"
         type="monochrome"
       />
-      <Text textRole="caption" numberOfLines={1} className="min-w-0 shrink text-foreground-muted">
+      <Text
+        textRole="caption"
+        numberOfLines={grows ? 3 : 1}
+        className="min-w-0 shrink text-foreground-muted"
+      >
         {author === null ? line : `${author}: ${line}`}
       </Text>
     </View>
@@ -470,6 +475,7 @@ function AvalonMessageBubbleRow(props: {
   readonly onDelete?: (() => void) | null;
 }) {
   const { row, onReact, onOpenActions } = props;
+  const grows = useAvalonTextGrows();
   const onOpenTarget = useAvalonOpenTarget(props.environmentId, row.message.orgId);
   const m = useMessages();
   const gt = useGT();
@@ -824,10 +830,14 @@ function AvalonMessageBubbleRow(props: {
         <View
           accessible
           accessibilityLabel={viaCodingAgent}
-          className="max-w-full flex-row items-center gap-1 rounded-full border border-border-subtle bg-subtle px-2.5 py-0.5"
+          className="max-w-full flex-row items-center gap-1 rounded-2xl border border-border-subtle bg-subtle px-2.5 py-0.5"
         >
           <SymbolView name="terminal" size={11} tintColorClassName="accent-icon-muted" />
-          <Text textRole="caption" numberOfLines={1} className="text-foreground-muted">
+          <Text
+            textRole="caption"
+            numberOfLines={avalonLines(1, grows)}
+            className="shrink text-foreground-muted"
+          >
             {viaCodingAgent}
           </Text>
         </View>
@@ -1011,6 +1021,7 @@ export function AvalonSystemLine(props: {
     readonly direct: boolean | undefined;
   };
 }) {
+  const grows = useAvalonTextGrows();
   const resolve = useMessages();
   const [asking, setAsking] = useState(false);
   if (props.onRetry === null && avalonIsRawDiagnosticNoise(props.row.message.body)) return null;
@@ -1070,6 +1081,7 @@ export function AvalonSystemLine(props: {
       )}
       {props.onRetry === null ? null : (
         <Chip
+          wrap={grows}
           label={AVALON_RETRY}
           icon="arrow.clockwise"
           disabled={props.retryDisabled}

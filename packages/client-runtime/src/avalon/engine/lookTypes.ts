@@ -24,6 +24,11 @@ export interface AvalonLookContext {
   readonly locale?: string | undefined;
   /** Currencies written with every decimal here, since an amount beside them has some (`avalonEvenMoney`). */
   readonly cents?: ReadonlySet<string> | undefined;
+  /**
+   * A late row says one word, and its day stands bare. For the definition check, whose advice agents
+   * read: two records that differ only in how late they are still read the same.
+   */
+  readonly uncounted?: boolean | undefined;
   /** The app's message resolver (`useMessages()`); the source text when left out. */
   readonly m?: M | undefined;
 }
@@ -105,6 +110,8 @@ export interface AvalonRowLook {
   readonly row: AvalonEngineRow;
   readonly lead: AvalonRowLead;
   readonly title: string;
+  /** Its number, where the title is whom it is for: two bills of one client differ by it. */
+  readonly number: string | null;
   /** At most three, most important first; the last gives way first when there is no room. */
   readonly second: ReadonlyArray<AvalonCellLook>;
   /** At the end of the row, never cut. */
@@ -290,6 +297,8 @@ export interface AvalonPageLook {
   readonly title: string;
   /** On a record's page, under its title: what it is waiting on. */
   readonly head: {
+    /** "INV/26-27/001", where whom it is for stands in the title. */
+    readonly number: string | null;
     readonly lead: AvalonRowLead;
     /** What someone opens it to find out, large. */
     readonly key: ReadonlyArray<AvalonCellLook>;
