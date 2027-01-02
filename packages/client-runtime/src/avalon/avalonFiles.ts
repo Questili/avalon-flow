@@ -830,7 +830,7 @@ export function avalonFilesWiderText(
 }
 
 /** Empty Trash's confirm: it names exactly what goes. */
-export function avalonFilesEmptyTrashTitle(count: number, resolve: M = mSource): string {
+function avalonFilesEmptyTrashTitle(count: number, resolve: M = mSource): string {
   return resolve(
     msg`${plural(
       { count },
