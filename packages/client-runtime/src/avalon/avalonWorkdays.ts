@@ -24,7 +24,7 @@ export const AVALON_WORKDAYS = {
   holidays: msg("Holidays"),
   noHolidays: msg("None listed"),
   edit: msg("Edit working days and hours"),
-  save: msg("Save working days"),
+  save: msg("Save working days and hours"),
   example: msg("2026-12-25 Christmas"),
   holidaysHelp: msg("One on each line: the day, then its name. You can paste a list from a sheet."),
   past: msg("After the last holiday listed, only the days off each week are left out."),
